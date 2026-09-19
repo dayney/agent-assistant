@@ -334,18 +334,44 @@ pub(crate) fn write_mcp_server(home: &Path, server: &McpServer) -> Result<(), St
     if !server.headers.is_empty() {
         table.insert("headers".to_string(), string_table_value(&server.headers));
     }
-    let mut root = toml::map::Map::new();
-    root.insert("server".to_string(), toml::Value::Table(table));
+    // 保存编辑内容时合并完整磁盘文档，保留当前 UI/结构体不认识的字段。
+    let path = home.join("mcp").join(format!("{id}.toml"));
+    let mut root = match fs::read_to_string(&path) {
+        Ok(body) => body
+            .parse::<toml::Table>()
+            .map_err(|error| format!("parse MCP {} before write: {error}", server.id))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+        Err(error) => return Err(format!("read MCP {} before write: {error}", server.id)),
+    };
+    let existing = root
+        .entry("server")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    let existing = existing
+        .as_table_mut()
+        .ok_or_else(|| format!("MCP {} server must be a table", server.id))?;
+    for key in [
+        "name",
+        "description",
+        "type",
+        "command",
+        "url",
+        "recipe",
+        "runner",
+        "package",
+        "args",
+        "env",
+        "headers",
+    ] {
+        existing.remove(key);
+    }
+    existing.extend(table);
     let mut body = toml::to_string(&toml::Value::Table(root))
         .map_err(|error| format!("serialize MCP {}: {error}", server.id))?;
     if !body.ends_with('\n') {
         body.push('\n');
     }
-    iox::atomic_write(
-        &home.join("mcp").join(format!("{id}.toml")),
-        body.as_bytes(),
-    )
-    .map_err(|error| format!("write MCP {}: {error}", server.id))
+    iox::atomic_write_private(&path, body.as_bytes())
+        .map_err(|error| format!("write MCP {}: {error}", server.id))
 }
 
 fn string_table_value(values: &BTreeMap<String, String>) -> toml::Value {

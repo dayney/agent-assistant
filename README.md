@@ -25,6 +25,14 @@ Canonical user configuration remains under `~/.agentsync/`, with optional
 project configuration under a repository's `.agentsync/` directory. The
 Desktop app does not maintain a second configuration model.
 
+MCP credentials entered or imported in the Desktop app are retained as literal
+values in the canonical files, shown in the credential view, and written to the
+selected Agent's native configuration. They are not converted into environment
+references. Configuration checks compare the actual values; the Test button
+launches the native MCP configuration and performs an `initialize` handshake.
+This checks startup and protocol connectivity, not the credential's access to
+every service operation.
+
 ## Local development
 
 Prerequisites:

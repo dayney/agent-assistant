@@ -325,7 +325,7 @@ function McpRowDrawer({
             <section className="mcp-detail-section">
               <p className="eyebrow">从原生导入到母版</p>
               <p className="panel-note">
-                将 <strong>{agentDisplayName(row.nativeAgent)}</strong> 原生配置文件中的真实参数（command/args/env）同步覆盖到母版；明文凭据会自动转换为环境变量引用，不会写入母版。
+                将 <strong>{agentDisplayName(row.nativeAgent)}</strong> 原生配置文件中的真实参数同步到母版，凭据按原值保存并回显。
               </p>
               <div className="mcp-detail-row" style={{ gap: "8px", flexWrap: "wrap" }}>
                 {([row.nativeAgent, ...(row.nativeAgent === "antigravity" ? ["antigravity-ide"] : [])]
@@ -422,9 +422,6 @@ function McpEditForm({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
-  // 明文值允许保存，同步时直接以明文写入各 agent 配置文件。
-  const hasUnsafeRef = false;
-
   const handleSave = useCallback(async () => {
     setSaving(true);
     setSaveError("");
@@ -435,8 +432,9 @@ function McpEditForm({
         name: draftName,
         description: draftDesc,
         recipe: draftRecipe,
-        url: isHttp ? draftEndpoint : "",
-        command: isHttp ? "" : draftEndpoint,
+        // 未编辑的端点是脱敏摘要，不能拿展示文本覆盖磁盘中的真实命令或完整 URL。
+        url: isHttp && draftEndpoint !== row.endpoint ? draftEndpoint : "",
+        command: !isHttp && draftEndpoint !== row.endpoint ? draftEndpoint : "",
         env: draftEnv,
       });
       await onSaved();
@@ -855,6 +853,7 @@ function AgentAdapterRow({
     ) {
       throw new Error(`更新后运行测试失败：${verification.runtimeStatus}`);
     }
+    setVerifyStatus(verification.runtimeStatus === "initialized" ? "runtime-passed" : verification.status);
     setUpdateResult("updated");
     await onSnapshotRefresh();
     setUpdating(false);
@@ -892,7 +891,7 @@ function AgentAdapterRow({
     ? "🟢"
     : verifyStatus === "missing" || verifyStatus === "file-missing" || verifyStatus === "mismatch"
     ? "⚫"
-    : verifyStatus === "parse-error"
+    : verifyStatus === "parse-error" || verifyStatus === "runtime-failed" || verifyStatus === "runtime-blocked"
     ? "🟡"
     : adapter.status === "native"
     ? "🟢"
@@ -1020,7 +1019,7 @@ function AgentAdapterRow({
         <div className="mcp-adapter-runtime-detail">
           <div className="mcp-runtime-header">
             <strong>测试结果 ({runtimeDetail.protocol})</strong>
-            {runtimeDetail.latencyMs !== undefined && (
+            {runtimeDetail.latencyMs != null && (
               <span className="mcp-runtime-latency">{runtimeDetail.latencyMs}ms</span>
             )}
           </div>
@@ -1030,7 +1029,7 @@ function AgentAdapterRow({
               <code>{runtimeDetail.serverName}</code>
             </div>
           )}
-          {runtimeDetail.toolCount !== undefined && (
+          {runtimeDetail.toolCount != null && (
             <div className="mcp-runtime-item">
               <span>可用工具：</span>
               <strong>{runtimeDetail.toolCount}</strong>

@@ -13,17 +13,21 @@ impact.
 agent-assistant is a local Desktop application. Its React interface talks to an
 embedded Rust Core through typed Tauri commands. The Core reads canonical
 configuration and selected native agent files on the same machine. The primary
-security boundaries are local file access, secret references, native Rule
+security boundaries are local file access, local MCP credential handling, native Rule
 writes, Tauri command responses, and signed updates.
 
 ### Canonical configuration and secrets
 
 Canonical configuration lives in `~/.agentsync/` and optional project
-`.agentsync/` trees. The Desktop Core treats `${secret:...}` and `${env:...}` as
-opaque references: it does not decrypt or substitute them. Snapshot responses
-return references only, redact URL paths and queries, and never include secret
-cleartext. Do not commit credentials or `~/.agentsync/.state/` to a public
-repository.
+`.agentsync/` trees. MCP credentials are stored in plaintext as explicitly
+entered or imported by the user. The local Tauri API returns those values to
+the credential editor and conflict view, and adapters write them to the selected
+Agent's native file. Canonical MCP writes use owner-only permissions on Unix.
+Legacy `${secret:...}` and `${env:...}` strings remain opaque; the Core does not
+resolve them or consider a reference equal to a literal credential. Endpoint
+summaries remain redacted and must not overwrite real runtime fields when saving
+credentials. Do not include real credentials in logs, fixtures, documentation,
+or public repository commits.
 
 ### Filesystem writes
 
@@ -40,9 +44,10 @@ registry use owner-only permissions while normal Rule files are finalized as
 
 The Rust Core is compiled into the Tauri application; no external executable or
 stdio protocol is shipped. Requests and responses remain explicitly typed. The
-Desktop API must not expose secret values, private configuration outside the
-documented summaries, or unrestricted filesystem operations to the React
-layer. Production mode must not silently fall back to demo data.
+Desktop API exposes MCP credential values only through the local MCP workflow;
+it must not expose unrelated private configuration or unrestricted filesystem
+operations to the React layer. Production mode must not silently fall back to
+demo data.
 
 ### Desktop update trust
 

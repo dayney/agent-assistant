@@ -208,16 +208,20 @@ impl Core {
             server.name = request.name;
             server.description = request.description;
             server.recipe = request.recipe;
-            if !request.url.is_empty() {
+            if !request.url.is_empty() && !mcp::is_display_placeholder(&request.url) {
                 server.url = request.url;
             }
-            if !request.command.is_empty() {
+            if !request.command.is_empty() && !mcp::is_display_placeholder(&request.command) {
                 server.command = request.command;
             }
             // 更新凭据：仅更改请求中显式传入的 key，不范围内的 key 保持不变
             // 凭据字段允许保存明文值，同步到 agent 配置时也以明文写入。
             for (key, value) in &request.env {
-                server.env.insert(key.clone(), value.clone());
+                if server.headers.contains_key(key) && !server.env.contains_key(key) {
+                    server.headers.insert(key.clone(), value.clone());
+                } else {
+                    server.env.insert(key.clone(), value.clone());
+                }
             }
             source::write_mcp_server(&self.opts.home, &server)
                 .map_err(|error| format!("write global MCP {id}: {error}"))?;
@@ -438,6 +442,9 @@ fn resolve_executable_field(
 
 fn derive_node_command(args: &[String]) -> Option<String> {
     let first = args.first()?;
+    if !first.ends_with("/npx-cli.js") {
+        return None;
+    }
     if let Some(index) = first.find("/lib/node_modules/") {
         let prefix = &first[..index];
         let node_path = format!("{prefix}/bin/node");
@@ -713,11 +720,23 @@ fn set_toml_map(
 
 fn mcp_mismatched_fields(expected: &source::McpServer, actual: &source::McpServer) -> Vec<String> {
     let mut fields = Vec::new();
-    // canonical 存脱敏占位符时，跳过 command/url 比较——占位符仅用于 UI 展示，不代表真实值。
-    if !mcp::is_display_placeholder(&expected.command) && expected.command != actual.command {
+    // canonical 存脱敏占位符时，原生配置仍不能保留占位符。
+    // 占位符只表示“母版没有可直接展示的命令”，适配必须先写入真实可执行命令，
+    // 否则测试按钮会尝试启动这个展示文本并必然失败。
+    let command_mismatch = if mcp::is_display_placeholder(&expected.command) {
+        actual.command.is_empty() || mcp::is_display_placeholder(&actual.command)
+    } else {
+        expected.command != actual.command
+    };
+    if command_mismatch {
         fields.push("command".to_string());
     }
-    if !mcp::is_display_placeholder(&expected.url) && expected.url != actual.url {
+    let url_mismatch = if mcp::is_display_placeholder(&expected.url) {
+        actual.url.is_empty() || mcp::is_display_placeholder(&actual.url)
+    } else {
+        expected.url != actual.url
+    };
+    if url_mismatch {
         fields.push("url".to_string());
     }
     if expected.args != actual.args {
@@ -736,21 +755,7 @@ fn mcp_credential_maps_match(
     expected: &std::collections::BTreeMap<String, String>,
     actual: &std::collections::BTreeMap<String, String>,
 ) -> bool {
-    expected.len() == actual.len()
-        && expected.iter().all(|(key, expected_value)| {
-            actual.get(key).is_some_and(|actual_value| {
-                // 完全相同
-                expected_value == actual_value
-                    // canonical 是引用，agent 有明文值 → 视为匹配
-                    || (mcp::is_secret_ref(expected_value)
-                        && !mcp::is_secret_ref(actual_value)
-                        && !actual_value.is_empty())
-                    // canonical 是明文，agent 是引用 → 视为匹配（明文驱动架构，以 canonical 为准）
-                    || (!mcp::is_secret_ref(expected_value)
-                        && !expected_value.is_empty()
-                        && mcp::is_secret_ref(actual_value))
-            })
-        })
+    expected == actual
 }
 
 /// 对 MCP server 发起真实的初始化探测，返回 (status, detail)。
@@ -968,12 +973,11 @@ fn runtime_check_http(server: &source::McpServer) -> (String, RuntimeDetail) {
                 .pointer("/result/serverInfo/name")
                 .and_then(Value::as_str)
                 .map(str::to_string);
-            let tool_count = body.pointer("/result/capabilities/tools").map(|_| {
-                body.pointer("/result/tools")
-                    .and_then(Value::as_array)
-                    .map(|a| a.len())
-                    .unwrap_or(0)
-            });
+            // initialize 的 tools capability 不包含工具列表，不能将未知数量显示为 0。
+            let tool_count = body
+                .pointer("/result/tools")
+                .and_then(Value::as_array)
+                .map(Vec::len);
             if body.get("result").is_some() {
                 (
                     "initialized".to_string(),
@@ -1058,13 +1062,10 @@ fn initialize_response_status(line: &str) -> Option<InitializeResponse> {
             .pointer("/result/serverInfo/name")
             .and_then(Value::as_str)
             .map(str::to_string);
-        let tool_count = value.pointer("/result/capabilities/tools").map(|_| {
-            value
-                .pointer("/result/tools")
-                .and_then(Value::as_array)
-                .map(|a| a.len())
-                .unwrap_or(0)
-        });
+        let tool_count = value
+            .pointer("/result/tools")
+            .and_then(Value::as_array)
+            .map(Vec::len);
         Some(InitializeResponse {
             status: "initialized".to_string(),
             tool_count,
@@ -1083,8 +1084,9 @@ fn initialize_response_status(line: &str) -> Option<InitializeResponse> {
 
 #[cfg(test)]
 mod tests {
-    use super::Core;
+    use super::{mcp_mismatched_fields, Core};
     use crate::core::desktop::model::{Options, ProjectMcpPromotionRequest};
+    use crate::core::source;
     use crate::core::test_support::TestDir;
     use std::fs;
 
@@ -1365,6 +1367,137 @@ mod tests {
     }
 
     #[test]
+    fn verification_does_not_accept_display_placeholder_as_runnable_command() {
+        let expected = source::McpServer {
+            command: "本地命令（已脱敏）".to_string(),
+            args: vec!["/opt/homebrew/lib/node_modules/npm/bin/npx-cli.js".to_string()],
+            ..Default::default()
+        };
+        let placeholder = source::McpServer {
+            command: "本地命令（已脱敏）".to_string(),
+            args: expected.args.clone(),
+            ..Default::default()
+        };
+        assert_eq!(
+            mcp_mismatched_fields(&expected, &placeholder),
+            vec!["command"]
+        );
+
+        let runnable = source::McpServer {
+            command: "/opt/homebrew/bin/node".to_string(),
+            args: expected.args.clone(),
+            ..Default::default()
+        };
+        assert!(mcp_mismatched_fields(&expected, &runnable).is_empty());
+    }
+
+    #[test]
+    fn plaintext_save_round_trips_into_all_native_targets() {
+        let dir = TestDir::new("mcp-plaintext-roundtrip");
+        let opts = options(&dir);
+        fs::create_dir_all(opts.home.join("mcp")).unwrap();
+        fs::write(
+            opts.home.join("mcp/f2c-mcp.toml"),
+            "[server]\nname = 'f2c-mcp'\ncommand = 'node'\nargs = ['server.js']\nrecipe = 'f2c-mcp'\ncustom = 'keep'\n[server.env]\nPATH = '/usr/bin'\npersonalToken = '${env:personalToken}'\n[server.headers]\nAuthorization = 'old-header'\n",
+        ).unwrap();
+        let core = Core::new(opts.clone());
+        core.save_global_mcp(super::super::model::SaveMcpRequest {
+            mcp_id: "f2c-mcp".to_string(),
+            name: "f2c-mcp".to_string(),
+            description: String::new(),
+            recipe: "f2c-mcp".to_string(),
+            url: String::new(),
+            command: "本地命令（已脱敏）".to_string(),
+            env: std::collections::BTreeMap::from([
+                ("personalToken".to_string(), "fixture-token".to_string()),
+                (
+                    "Authorization".to_string(),
+                    "Bearer fixture-header".to_string(),
+                ),
+            ]),
+        })
+        .unwrap();
+        let canonical = source::load(&opts.home).unwrap().mcp_servers.remove(0);
+        assert_eq!(canonical.command, "node");
+        assert_eq!(canonical.env["personalToken"], "fixture-token");
+        assert!(!canonical.env.contains_key("Authorization"));
+        assert_eq!(canonical.headers["Authorization"], "Bearer fixture-header");
+        assert!(fs::read_to_string(opts.home.join("mcp/f2c-mcp.toml"))
+            .unwrap()
+            .contains("custom = \"keep\""));
+        let snapshot = Core::new(opts.clone()).read_snapshot().unwrap();
+        let item = snapshot
+            .global
+            .mcp
+            .iter()
+            .find(|item| item.server_id == "f2c-mcp")
+            .unwrap();
+        assert_eq!(
+            item.credentials
+                .iter()
+                .find(|item| item.key == "personalToken")
+                .unwrap()
+                .reference
+                .as_deref(),
+            Some("fixture-token")
+        );
+        assert_eq!(
+            item.credentials
+                .iter()
+                .find(|item| item.key == "Authorization")
+                .unwrap()
+                .reference
+                .as_deref(),
+            Some("Bearer fixture-header")
+        );
+
+        for agent in [
+            "antigravity-ide",
+            "antigravity-cli",
+            "cursor",
+            "gemini",
+            "codex",
+        ] {
+            core.push_mcp_to_agent(super::super::model::PushMcpToAgentRequest {
+                mcp_id: "f2c-mcp".to_string(),
+                agent: agent.to_string(),
+            })
+            .unwrap();
+            let (_, target) = super::resolve_target(&opts.native_root, agent).unwrap();
+            let native = super::parse_native_mcp_body(
+                agent,
+                &fs::read_to_string(target.physical_path).unwrap(),
+            )
+            .unwrap()
+            .remove(0);
+            assert_eq!(native.command, canonical.command);
+            assert_eq!(native.args, canonical.args);
+            assert_eq!(native.env, canonical.env);
+            assert_eq!(native.headers, canonical.headers);
+        }
+    }
+
+    #[test]
+    fn verification_requires_literal_credentials_to_match_exactly() {
+        let expected = source::McpServer {
+            command: "node".to_string(),
+            env: std::collections::BTreeMap::from([(
+                "personalToken".to_string(),
+                "fixture-token".to_string(),
+            )]),
+            ..Default::default()
+        };
+        let mut native = expected.clone();
+        native.env.insert(
+            "personalToken".to_string(),
+            "${env:personalToken}".to_string(),
+        );
+        assert_eq!(mcp_mismatched_fields(&expected, &native), vec!["env"]);
+        native.env = expected.env.clone();
+        assert!(mcp_mismatched_fields(&expected, &native).is_empty());
+    }
+
+    #[test]
     fn native_import_preserves_plaintext_secret() {
         let dir = TestDir::new("mcp-import-plaintext-secret");
         let opts = options(&dir);
@@ -1422,7 +1555,8 @@ mod tests {
                 runtime_check: true,
             })
             .unwrap();
-        assert_eq!(verification.status, "found");
+        assert_eq!(verification.status, "mismatch");
+        assert_eq!(verification.mismatched_fields, vec!["env"]);
         assert_eq!(verification.runtime_status, "initialized");
     }
 
@@ -1568,6 +1702,13 @@ mod tests {
         let result = super::derive_node_command(&[npx.to_string_lossy().into_owned()]);
 
         assert_eq!(result, Some(node.to_string_lossy().into_owned()));
+        assert_eq!(
+            super::derive_node_command(&[
+                "-y".to_string(),
+                "chrome-devtools-mcp@latest".to_string()
+            ]),
+            None
+        );
     }
 
     #[test]
