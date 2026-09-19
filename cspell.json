@@ -1,0 +1,23 @@
+{
+  "version": "0.2",
+  "language": "en",
+  "words": [
+    "agentsync",
+    "antigravity",
+    "anysphere",
+    "async-await",
+    "serde",
+    "shadcn",
+    "spxrogers",
+    "supabase",
+    "tauri",
+    "vite",
+    "zustand"
+  ],
+  "ignorePaths": [
+    "node_modules/**",
+    "target/**",
+    "dist/**",
+    "*.lock"
+  ]
+}
