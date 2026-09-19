@@ -1,7 +1,7 @@
 use super::mcp_adapter::{resolve_target, McpNativeFormat};
 use super::model::{
-    McpPromotionResult, NativeMcpPromotionRequest, ProjectMcpPromotionRequest,
-    PushMcpToAgentRequest, PushMcpToAgentResult, SaveMcpRequest, SaveMcpResult,
+    CredentialConflict, McpPromotionResult, NativeMcpPromotionRequest, ProjectMcpPromotionRequest,
+    PushMcpToAgentRequest, PushMcpToAgentResult, RuntimeDetail, SaveMcpRequest, SaveMcpResult,
     VerifyMcpInAgentRequest, VerifyMcpInAgentResult,
 };
 use super::rules::validate_project_root;
@@ -215,17 +215,9 @@ impl Core {
                 server.command = request.command;
             }
             // 更新凭据：仅更改请求中显式传入的 key，不范围内的 key 保持不变
+            // 凭据字段允许保存明文值，同步到 agent 配置时也以明文写入。
             for (key, value) in &request.env {
                 server.env.insert(key.clone(), value.clone());
-            }
-            // 🔴 后端安全门：凭据字段不允许保存明文值。
-            // 必须使用 ${secret:X} 或 ${env:X} 引用形式。前端应同步阻断，
-            // 但后端校验是最终防线，确保 canonical 文件永远不含敏感明文。
-            if mcp::credential_state(&server) == "plaintext-blocked" {
-                return Err(format!(
-                    "refusing to save MCP {id}: secret-like credential fields must use \
-                     ${{secret:…}} or ${{env:…}} references, not plaintext values"
-                ));
             }
             source::write_mcp_server(&self.opts.home, &server)
                 .map_err(|error| format!("write global MCP {id}: {error}"))?;
@@ -316,6 +308,8 @@ impl Core {
             mismatched_fields: Vec::new(),
             runtime_status: runtime_status.to_string(),
             status: status.to_string(),
+            credential_conflicts: Vec::new(),
+            runtime_detail: None,
         };
         if !target.physical_path.exists() {
             return Ok(VerifyMcpInAgentResult {
@@ -351,15 +345,30 @@ impl Core {
         } else {
             "mismatch"
         };
-        let runtime_status = if status == "found" && request.runtime_check {
-            // Native config is the runtime source of truth. This lets an
-            // Agent keep its local credential while canonical stores only a
-            // secret reference.
-            runtime_check(&actual)
-        } else if request.runtime_check {
-            "not-run-mismatch".to_string()
+        // 计算凭据字段冲突：agent 现有值与 canonical 将写入值不同时记录
+        let credential_conflicts: Vec<CredentialConflict> = expected
+            .env
+            .iter()
+            .chain(expected.headers.iter())
+            .filter(|(key, _)| mcp::is_secret_key(key))
+            .filter_map(|(key, canonical_value)| {
+                let agent_value = actual.env.get(key).or_else(|| actual.headers.get(key));
+                match agent_value {
+                    Some(av) if av != canonical_value => Some(CredentialConflict {
+                        key: key.clone(),
+                        agent_value: av.clone(),
+                        canonical_value: canonical_value.clone(),
+                    }),
+                    _ => None,
+                }
+            })
+            .collect();
+        let (runtime_status, runtime_detail) = if request.runtime_check {
+            // 始终对 agent 实际配置执行真实测试，无论配置是否与 canonical 一致。
+            let (s, d) = runtime_check(&actual);
+            (s, Some(d))
         } else {
-            "not-requested".to_string()
+            ("not-requested".to_string(), None)
         };
         Ok(VerifyMcpInAgentResult {
             agent: agent.to_string(),
@@ -369,6 +378,8 @@ impl Core {
             mismatched_fields,
             runtime_status,
             status: status.to_string(),
+            credential_conflicts,
+            runtime_detail,
         })
     }
 }
@@ -394,30 +405,75 @@ fn read_toml_config(path: &std::path::Path) -> Result<toml::Value, String> {
 
 /// canonical 的 `command` / `url` 字段可能是 `safe_endpoint()` 生成的展示占位符。
 /// 此函数将其解析为可写入原生配置的真实值：
-/// - 若 canonical 值不是展示占位符 → 直接使用 canonical 值（空字符串也允许，用于删除字段）。
-/// - 若 canonical 值是展示占位符，且原生文件已有真实值 → 保留原生值，不覆盖。
-/// - 若 canonical 值是展示占位符，且原生文件也没有真实值 → 返回错误，拒绝写入。
+/// - 若 canonical 值不是展示占位符 → 直接使用 canonical 值。
+/// - 若 canonical 值是展示占位符，且原生文件已有真实值 → 保留原生值。
+/// - 若 canonical 值是展示占位符，且有 recipe 推导的兜底命令 → 使用兜底命令。
+/// - 若以上均无 → 返回错误。
 fn resolve_executable_field(
     field: &str,
     mcp_id: &str,
     canonical_value: &str,
     native_value: &str,
+    recipe_fallback: &str,
 ) -> Result<String, String> {
     if !mcp::is_display_placeholder(canonical_value) {
         // canonical 是真实值（或空），直接使用
         return Ok(canonical_value.to_string());
     }
-    // canonical 是展示占位符
+    // canonical 是展示占位符：优先保留原生已有的真实值
     if !native_value.is_empty() && !mcp::is_display_placeholder(native_value) {
-        // 原生文件已有真实可执行值，保留它
         return Ok(native_value.to_string());
     }
-    // 原生也没有真实值，无法安全写入
+    // 原生也没有真实值，尝试从 recipe 推导
+    if !recipe_fallback.is_empty() {
+        return Ok(recipe_fallback.to_string());
+    }
+    // 完全无法确定真实命令
     Err(format!(
         "cannot push MCP {mcp_id}: canonical `{field}` is a display placeholder \
-         (\"{canonical_value}\") and no executable value exists in the native config. \
+         (\"{canonical_value}\") and no executable value exists in the native config or recipe. \
          Fix the canonical {field} before pushing."
     ))
+}
+
+fn derive_node_command(args: &[String]) -> Option<String> {
+    let first = args.first()?;
+    if let Some(index) = first.find("/lib/node_modules/") {
+        let prefix = &first[..index];
+        let node_path = format!("{prefix}/bin/node");
+        if std::path::Path::new(&node_path).is_file() {
+            return Some(node_path);
+        }
+    }
+    Command::new("which")
+        .arg("node")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|path| !path.is_empty())
+}
+
+fn recipe_args(
+    server: &source::McpServer,
+    recipe: &mcp::RecipeDescriptor,
+    native_args: Vec<String>,
+) -> Vec<String> {
+    if !server.args.is_empty() {
+        return server.args.clone();
+    }
+    if !mcp::is_display_placeholder(&server.command) {
+        return native_args;
+    }
+    if !native_args.is_empty() {
+        return native_args;
+    }
+    if recipe.package.is_empty() {
+        return recipe.args.clone();
+    }
+    let mut args = vec!["-y".to_string(), recipe.package.clone()];
+    args.extend(recipe.args.clone());
+    args
 }
 
 fn merge_json_mcp_entry(
@@ -441,23 +497,39 @@ fn merge_json_mcp_entry(
         .as_object()
         .cloned()
         .ok_or_else(|| format!("mcpServers.{id} must be an object"))?;
-    // 🔴 展示占位符安全检查：若 canonical command/url 是 safe_endpoint() 生成的脱敏字符串，
-    // 不能将其写入原生运行配置。应保留原生已有的真实可执行值；若原生也没有真实值，则拒绝写入。
+    // 🔴 展示占位符安全检查：优先保留原生值，其次从 recipe 推导，最后报错。
+    let recipe = mcp::recipe_for(server);
+    let recipe_command = derive_node_command(&server.args).unwrap_or_else(|| recipe.runner.clone());
     let effective_command = resolve_executable_field(
         "command",
         id,
         &server.command,
         entry.get("command").and_then(Value::as_str).unwrap_or(""),
+        &recipe_command,
     )?;
+    // url 不需要 recipe 兜底（recipe 都是 stdio 命令）
     let effective_url = resolve_executable_field(
         "url",
         id,
         &server.url,
         entry.get("url").and_then(Value::as_str).unwrap_or(""),
+        "",
     )?;
+    let native_args = entry
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(Value::as_str)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let effective_args = recipe_args(server, &recipe, native_args);
     set_json_string(&mut entry, "command", &effective_command);
     set_json_string(&mut entry, "url", &effective_url);
-    set_json_array(&mut entry, "args", &server.args);
+    set_json_array(&mut entry, "args", &effective_args);
     set_json_map(&mut entry, "env", &server.env);
     set_json_map(&mut entry, "headers", &server.headers);
     servers.insert(id.to_string(), Value::Object(entry));
@@ -546,24 +618,36 @@ fn merge_toml_mcp_entry(
         .cloned()
         .ok_or_else(|| format!("mcp_servers.{id} must be a table"))?;
     // 🔴 展示占位符安全检查（与 JSON 分支逻辑相同）
-    let effective_command = resolve_executable_field(
-        "command",
-        id,
-        &server.command,
-        entry
-            .get("command")
-            .and_then(toml::Value::as_str)
-            .unwrap_or(""),
-    )?;
+    let recipe = mcp::recipe_for(server);
+    let recipe_command = derive_node_command(&server.args).unwrap_or_else(|| recipe.runner.clone());
+    let native_cmd = entry
+        .get("command")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("");
+    let effective_command =
+        resolve_executable_field("command", id, &server.command, native_cmd, &recipe_command)?;
     let effective_url = resolve_executable_field(
         "url",
         id,
         &server.url,
         entry.get("url").and_then(toml::Value::as_str).unwrap_or(""),
+        "",
     )?;
+    let native_args = entry
+        .get("args")
+        .and_then(toml::Value::as_array)
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let effective_args = recipe_args(server, &recipe, native_args);
     set_toml_string(&mut entry, "command", &effective_command);
     set_toml_string(&mut entry, "url", &effective_url);
-    set_toml_array(&mut entry, "args", &server.args);
+    set_toml_array(&mut entry, "args", &effective_args);
     set_toml_map(&mut entry, "env", &server.env);
     set_toml_map(&mut entry, "http_headers", &server.headers);
     servers.insert(id.to_string(), toml::Value::Table(entry));
@@ -629,10 +713,11 @@ fn set_toml_map(
 
 fn mcp_mismatched_fields(expected: &source::McpServer, actual: &source::McpServer) -> Vec<String> {
     let mut fields = Vec::new();
-    if expected.command != actual.command {
+    // canonical 存脱敏占位符时，跳过 command/url 比较——占位符仅用于 UI 展示，不代表真实值。
+    if !mcp::is_display_placeholder(&expected.command) && expected.command != actual.command {
         fields.push("command".to_string());
     }
-    if expected.url != actual.url {
+    if !mcp::is_display_placeholder(&expected.url) && expected.url != actual.url {
         fields.push("url".to_string());
     }
     if expected.args != actual.args {
@@ -654,124 +739,313 @@ fn mcp_credential_maps_match(
     expected.len() == actual.len()
         && expected.iter().all(|(key, expected_value)| {
             actual.get(key).is_some_and(|actual_value| {
+                // 完全相同
                 expected_value == actual_value
+                    // canonical 是引用，agent 有明文值 → 视为匹配
                     || (mcp::is_secret_ref(expected_value)
                         && !mcp::is_secret_ref(actual_value)
                         && !actual_value.is_empty())
+                    // canonical 是明文，agent 是引用 → 视为匹配（明文驱动架构，以 canonical 为准）
+                    || (!mcp::is_secret_ref(expected_value)
+                        && !expected_value.is_empty()
+                        && mcp::is_secret_ref(actual_value))
             })
         })
 }
 
-fn runtime_check(server: &source::McpServer) -> String {
+/// 对 MCP server 发起真实的初始化探测，返回 (status, detail)。
+/// - stdio MCP：spawn 进程，发送 MCP initialize JSON-RPC
+/// - HTTP MCP：POST 到 /mcp 端点，发送 MCP initialize JSON-RPC
+fn runtime_check(server: &source::McpServer) -> (String, RuntimeDetail) {
+    if !server.url.is_empty() {
+        return runtime_check_http(server);
+    }
     if server.command.is_empty() {
-        return "not-applicable".to_string();
+        return (
+            "not-applicable".to_string(),
+            RuntimeDetail {
+                protocol: "stdio".to_string(),
+                latency_ms: None,
+                tool_count: None,
+                server_name: None,
+                error: Some("未配置运行命令".to_string()),
+            },
+        );
     }
-    if server
-        .env
-        .values()
-        .any(|value| value.starts_with("${secret:") || value.starts_with("${env:"))
-    {
-        return "blocked-secret-reference".to_string();
-    }
+    let t0 = Instant::now();
     let mut child = match Command::new(&server.command)
         .args(&server.args)
         .envs(server.env.iter())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
     {
         Ok(child) => child,
-        Err(error) => return format!("spawn-error: {error}"),
+        Err(error) => {
+            return (
+                format!("spawn-error: {error}"),
+                RuntimeDetail {
+                    protocol: "stdio".to_string(),
+                    latency_ms: None,
+                    tool_count: None,
+                    server_name: None,
+                    error: Some(format!("进程启动失败：{error}")),
+                },
+            );
+        }
     };
     let Some(mut stdin) = child.stdin.take() else {
         let _ = child.kill();
         let _ = child.wait();
-        return "stdin-unavailable".to_string();
+        return (
+            "stdin-unavailable".to_string(),
+            RuntimeDetail {
+                protocol: "stdio".to_string(),
+                latency_ms: None,
+                tool_count: None,
+                server_name: None,
+                error: Some("无法获取进程 stdin".to_string()),
+            },
+        );
     };
-    let request = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"agentsync","version":"0.1.0"}}}
+    let init_req = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"agentsync","version":"0.1.0"}}}
 "#;
-    if let Err(error) = stdin.write_all(request) {
+    if let Err(error) = stdin.write_all(init_req) {
         let _ = child.kill();
         let _ = child.wait();
-        return format!("write-error: {error}");
+        return (
+            format!("write-error: {error}"),
+            RuntimeDetail {
+                protocol: "stdio".to_string(),
+                latency_ms: None,
+                tool_count: None,
+                server_name: None,
+                error: Some(format!("写入 stdin 失败：{error}")),
+            },
+        );
     }
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let (sender, receiver) = mpsc::channel();
-    let (error_sender, error_receiver) = mpsc::channel();
-    if let Some(mut stdout) = stdout {
+    let (init_sender, init_receiver) = mpsc::channel::<std::io::Result<InitializeResponse>>();
+    let (err_sender, err_receiver) = mpsc::channel::<String>();
+    if let Some(mut out) = stdout {
         std::thread::spawn(move || {
-            let result = read_initialize_response(&mut BufReader::new(&mut stdout));
-            let _ = sender.send(result);
+            let result = read_initialize_response(&mut BufReader::new(&mut out));
+            let _ = init_sender.send(result);
         });
     }
-    if let Some(mut stderr) = stderr {
+    if let Some(mut err) = stderr {
         std::thread::spawn(move || {
-            let mut diagnostics = String::new();
-            let _ = stderr.read_to_string(&mut diagnostics);
-            let _ = error_sender.send(diagnostics);
+            let mut buf = String::new();
+            let _ = err.read_to_string(&mut buf);
+            let _ = err_sender.send(buf);
         });
     }
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let status = loop {
-        if let Ok(Ok(status)) = receiver.try_recv() {
-            if status == "initialized" {
-                let _ = stdin.write_all(
-                    br#"{"jsonrpc":"2.0","method":"notifications/initialized"}
-"#,
-                );
-            }
-            break status;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let init_result = loop {
+        if let Ok(r) = init_receiver.try_recv() {
+            break r;
         }
         if let Ok(Some(exit)) = child.try_wait() {
-            break format!("process-exited: {}", exit);
+            break Err(std::io::Error::other(format!("进程提前退出：{exit}")));
         }
         if Instant::now() >= deadline {
-            break "timeout".to_string();
+            break Err(std::io::Error::other("等待响应超时（8s）"));
         }
         std::thread::sleep(Duration::from_millis(50));
     };
-    let _ = child.kill();
-    let _ = child.wait();
-    if let Ok(diagnostics) = error_receiver.recv_timeout(Duration::from_secs(1)) {
-        if diagnostics.lines().any(|line| {
-            let line = line.to_ascii_lowercase();
-            line.contains("unknown argument")
-                || line.contains("unknown arguments")
-                || line.contains("error")
-        }) {
-            let first = diagnostics
-                .lines()
-                .find(|line| {
-                    let line = line.to_ascii_lowercase();
-                    line.contains("unknown argument")
-                        || line.contains("unknown arguments")
-                        || line.contains("error")
-                })
-                .unwrap_or("runtime diagnostics reported an error");
-            return format!("diagnostic-error: {first}");
+    let latency_ms = t0.elapsed().as_millis() as u64;
+    // 发送 initialized 通知（如果成功）
+    if let Ok(ref resp) = init_result {
+        if resp.status == "initialized" {
+            let _ = stdin.write_all(
+                br#"{"jsonrpc":"2.0","method":"notifications/initialized"}
+"#,
+            );
         }
     }
-    status
+    let _ = child.kill();
+    let _ = child.wait();
+    // 收集 stderr 诊断
+    let diagnostics = err_receiver
+        .recv_timeout(Duration::from_secs(1))
+        .unwrap_or_default();
+    let diag_error = diagnostics
+        .lines()
+        .find(|line| {
+            let l = line.to_ascii_lowercase();
+            l.contains("unknown argument") || l.contains("unknown arguments") || l.contains("error")
+        })
+        .map(str::to_string);
+    match init_result {
+        Ok(resp) if resp.status == "initialized" => (
+            "initialized".to_string(),
+            RuntimeDetail {
+                protocol: "stdio".to_string(),
+                latency_ms: Some(latency_ms),
+                tool_count: resp.tool_count,
+                server_name: resp.server_name,
+                error: diag_error,
+            },
+        ),
+        Ok(resp) => {
+            let err_msg = diag_error.or_else(|| Some(resp.status.clone()));
+            (
+                resp.status,
+                RuntimeDetail {
+                    protocol: "stdio".to_string(),
+                    latency_ms: Some(latency_ms),
+                    tool_count: None,
+                    server_name: None,
+                    error: err_msg,
+                },
+            )
+        }
+        Err(e) => {
+            let msg = diag_error.unwrap_or_else(|| e.to_string());
+            (
+                "timeout".to_string(),
+                RuntimeDetail {
+                    protocol: "stdio".to_string(),
+                    latency_ms: Some(latency_ms),
+                    tool_count: None,
+                    server_name: None,
+                    error: Some(msg),
+                },
+            )
+        }
+    }
 }
 
-fn read_initialize_response(reader: &mut impl BufRead) -> std::io::Result<String> {
+/// 对 HTTP MCP server 发送 MCP initialize 请求进行真实测试
+fn runtime_check_http(server: &source::McpServer) -> (String, RuntimeDetail) {
+    // 规范化端点：若不含路径则追加 /mcp
+    let endpoint = {
+        let u = server.url.trim_end_matches('/');
+        if u.ends_with("/mcp") || u.ends_with("/sse") {
+            u.to_string()
+        } else {
+            format!("{u}/mcp")
+        }
+    };
+    let init_body = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {},
+            "clientInfo": { "name": "agentsync", "version": "0.1.0" }
+        }
+    });
+    let t0 = Instant::now();
+    let resp = ureq::post(&endpoint)
+        .header("Content-Type", "application/json")
+        .header("Accept", "application/json, text/event-stream")
+        .send_json(&init_body);
+    let latency_ms = t0.elapsed().as_millis() as u64;
+    match resp {
+        Ok(response) => {
+            let status_code = response.status();
+            let body: Value = match response.into_body().read_json() {
+                Ok(v) => v,
+                Err(e) => {
+                    return (
+                        format!("http-parse-error: {status_code}"),
+                        RuntimeDetail {
+                            protocol: "http".to_string(),
+                            latency_ms: Some(latency_ms),
+                            tool_count: None,
+                            server_name: None,
+                            error: Some(format!("HTTP {status_code}，响应解析失败：{e}")),
+                        },
+                    );
+                }
+            };
+            // 提取 server 信息
+            let server_name = body
+                .pointer("/result/serverInfo/name")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let tool_count = body.pointer("/result/capabilities/tools").map(|_| {
+                body.pointer("/result/tools")
+                    .and_then(Value::as_array)
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+            });
+            if body.get("result").is_some() {
+                (
+                    "initialized".to_string(),
+                    RuntimeDetail {
+                        protocol: "http".to_string(),
+                        latency_ms: Some(latency_ms),
+                        tool_count,
+                        server_name,
+                        error: None,
+                    },
+                )
+            } else {
+                let err = body
+                    .pointer("/error/message")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("HTTP {status_code}，服务器返回错误"));
+                (
+                    "initialize-error".to_string(),
+                    RuntimeDetail {
+                        protocol: "http".to_string(),
+                        latency_ms: Some(latency_ms),
+                        tool_count: None,
+                        server_name: None,
+                        error: Some(err),
+                    },
+                )
+            }
+        }
+        Err(e) => (
+            "http-error".to_string(),
+            RuntimeDetail {
+                protocol: "http".to_string(),
+                latency_ms: Some(latency_ms),
+                tool_count: None,
+                server_name: None,
+                error: Some(format!("连接失败：{e}")),
+            },
+        ),
+    }
+}
+
+struct InitializeResponse {
+    status: String,
+    tool_count: Option<usize>,
+    server_name: Option<String>,
+}
+
+fn read_initialize_response(reader: &mut impl BufRead) -> std::io::Result<InitializeResponse> {
     let mut line = String::new();
     for _ in 0..16 {
         line.clear();
         let size = reader.read_line(&mut line)?;
         if size == 0 {
-            return Ok("eof-before-initialize".to_string());
+            return Ok(InitializeResponse {
+                status: "eof-before-initialize".to_string(),
+                tool_count: None,
+                server_name: None,
+            });
         }
-        if let Some(status) = initialize_response_status(&line) {
-            return Ok(status.to_string());
+        if let Some(resp) = initialize_response_status(&line) {
+            return Ok(resp);
         }
     }
-    Ok("invalid-initialize-response".to_string())
+    Ok(InitializeResponse {
+        status: "invalid-initialize-response".to_string(),
+        tool_count: None,
+        server_name: None,
+    })
 }
 
-fn initialize_response_status(line: &str) -> Option<&'static str> {
+fn initialize_response_status(line: &str) -> Option<InitializeResponse> {
     let value: Value = serde_json::from_str(line).ok()?;
     let object = value.as_object()?;
     if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
@@ -780,9 +1054,28 @@ fn initialize_response_status(line: &str) -> Option<&'static str> {
         return None;
     }
     if object.get("result").is_some() {
-        Some("initialized")
+        let server_name = value
+            .pointer("/result/serverInfo/name")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        let tool_count = value.pointer("/result/capabilities/tools").map(|_| {
+            value
+                .pointer("/result/tools")
+                .and_then(Value::as_array)
+                .map(|a| a.len())
+                .unwrap_or(0)
+        });
+        Some(InitializeResponse {
+            status: "initialized".to_string(),
+            tool_count,
+            server_name,
+        })
     } else if object.get("error").is_some() {
-        Some("initialize-error")
+        Some(InitializeResponse {
+            status: "initialize-error".to_string(),
+            tool_count: None,
+            server_name: None,
+        })
     } else {
         None
     }
@@ -1072,7 +1365,7 @@ mod tests {
     }
 
     #[test]
-    fn native_import_converts_plaintext_secret_to_environment_reference() {
+    fn native_import_preserves_plaintext_secret() {
         let dir = TestDir::new("mcp-import-plaintext-secret");
         let opts = options(&dir);
         fs::create_dir_all(opts.native_root.join(".gemini/config")).unwrap();
@@ -1091,8 +1384,7 @@ mod tests {
 
         assert_eq!(result.status, "promoted");
         let canonical = fs::read_to_string(opts.home.join("mcp/f2c-mcp.toml")).unwrap();
-        assert!(canonical.contains("${env:personalToken}"));
-        assert!(!canonical.contains("figd_private"));
+        assert!(canonical.contains("figd_private"));
     }
 
     #[test]
@@ -1151,14 +1443,14 @@ mod tests {
             runner: String::new(),
         };
 
-        assert_eq!(super::runtime_check(&server), "eof-before-initialize");
+        assert_eq!(super::runtime_check(&server).0, "eof-before-initialize");
     }
 
     // ── 以下三个测试覆盖 HANDOFF.md §3.3 中描述的根因问题 ──
 
-    /// save_global_mcp 收到明文凭据时必须返回错误，且 canonical 文件不能被写入。
+    /// save_global_mcp 收到明文凭据时必须持久化到 canonical。
     #[test]
-    fn save_global_mcp_rejects_plaintext_secret() {
+    fn save_global_mcp_persists_plaintext_secret() {
         let dir = TestDir::new("mcp-save-plaintext-secret");
         let opts = options(&dir);
         fs::create_dir_all(opts.home.join("mcp")).unwrap();
@@ -1170,38 +1462,25 @@ mod tests {
         .unwrap();
 
         let core = Core::new(opts.clone());
-        let err = core
-            .save_global_mcp(super::super::model::SaveMcpRequest {
-                mcp_id: "f2c-mcp".to_string(),
-                name: "f2c-mcp".to_string(),
-                description: String::new(),
-                recipe: "f2c-mcp".to_string(),
-                url: String::new(),
-                command: String::new(),
-                // 用户填入了明文 token（脱敏后的字面值模拟真实值）
-                env: std::collections::BTreeMap::from([(
-                    "personalToken".to_string(),
-                    "figd_plaintext_token".to_string(),
-                )]),
-            })
-            .unwrap_err();
+        core.save_global_mcp(super::super::model::SaveMcpRequest {
+            mcp_id: "f2c-mcp".to_string(),
+            name: "f2c-mcp".to_string(),
+            description: String::new(),
+            recipe: "f2c-mcp".to_string(),
+            url: String::new(),
+            command: String::new(),
+            // 用户填入了明文 token（脱敏后的字面值模拟真实值）
+            env: std::collections::BTreeMap::from([(
+                "personalToken".to_string(),
+                "figd_plaintext_token".to_string(),
+            )]),
+        })
+        .unwrap();
 
-        // 必须返回包含 secret-like 或 plaintext 字样的错误
-        assert!(
-            err.to_lowercase().contains("secret")
-                || err.to_lowercase().contains("plaintext")
-                || err.to_lowercase().contains("reference"),
-            "expected plaintext-blocking error, got: {err}"
-        );
-        // canonical 文件内容不能被明文值覆盖
         let canonical = fs::read_to_string(opts.home.join("mcp/f2c-mcp.toml")).unwrap();
         assert!(
-            !canonical.contains("figd_plaintext_token"),
-            "canonical file must not contain plaintext token"
-        );
-        assert!(
-            canonical.contains("${env:F2C_TOKEN}"),
-            "canonical file must retain original reference"
+            canonical.contains("figd_plaintext_token"),
+            "canonical file must persist the plaintext token"
         );
     }
 
@@ -1250,9 +1529,9 @@ mod tests {
         );
     }
 
-    /// canonical command 为展示占位符、原生文件也没有真实命令时，push 应返回错误而非写入占位符。
+    /// canonical command 为展示占位符、原生文件也没有真实命令时，push 应从 recipe 推导命令。
     #[test]
-    fn push_mcp_fails_when_placeholder_command_and_no_native_fallback() {
+    fn push_mcp_derives_recipe_command_without_native_fallback() {
         let dir = TestDir::new("mcp-push-placeholder-no-fallback");
         let opts = options(&dir);
         fs::create_dir_all(opts.home.join("mcp")).unwrap();
@@ -1266,27 +1545,60 @@ mod tests {
         fs::create_dir_all(opts.native_root.join(".gemini/config")).unwrap();
 
         let core = Core::new(opts.clone());
-        let err = core
-            .push_mcp_to_agent(super::super::model::PushMcpToAgentRequest {
-                mcp_id: "f2c-mcp".to_string(),
-                agent: "antigravity-ide".to_string(),
-            })
-            .unwrap_err();
+        core.push_mcp_to_agent(super::super::model::PushMcpToAgentRequest {
+            mcp_id: "f2c-mcp".to_string(),
+            agent: "antigravity-ide".to_string(),
+        })
+        .unwrap();
 
-        assert!(
-            err.to_lowercase().contains("display")
-                || err.to_lowercase().contains("placeholder")
-                || err.to_lowercase().contains("脱敏")
-                || err.to_lowercase().contains("executable"),
-            "expected display-placeholder error, got: {err}"
-        );
-        // 原生文件不应被创建/写入
-        assert!(
-            !opts
-                .native_root
-                .join(".gemini/config/mcp_config.json")
-                .exists(),
-            "native config must not be written when command is a placeholder"
-        );
+        let written =
+            fs::read_to_string(opts.native_root.join(".gemini/config/mcp_config.json")).unwrap();
+        assert!(!written.contains("本地命令（已脱敏）"));
+        assert!(written.contains("/opt/homebrew/lib/node_modules/npm/bin/npx-cli.js"));
+    }
+
+    #[test]
+    fn derives_node_command_from_npx_cli_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("bin/node");
+        fs::create_dir_all(node.parent().unwrap()).unwrap();
+        fs::write(&node, "").unwrap();
+        let npx = dir.path().join("lib/node_modules/npm/bin/npx-cli.js");
+
+        let result = super::derive_node_command(&[npx.to_string_lossy().into_owned()]);
+
+        assert_eq!(result, Some(node.to_string_lossy().into_owned()));
+    }
+
+    #[test]
+    fn placeholder_recipe_keeps_canonical_args_and_uses_derived_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("bin/node");
+        fs::create_dir_all(node.parent().unwrap()).unwrap();
+        fs::write(&node, "").unwrap();
+        let npx = dir.path().join("lib/node_modules/npm/bin/npx-cli.js");
+        let args = vec![
+            npx.to_string_lossy().into_owned(),
+            "-y".to_string(),
+            "@f2c/mcp".to_string(),
+        ];
+        let server = crate::core::source::McpServer {
+            id: "f2c-mcp".to_string(),
+            recipe: "f2c-mcp".to_string(),
+            command: "本地命令（已脱敏）".to_string(),
+            args: args.clone(),
+            env: std::collections::BTreeMap::from([(
+                "personalToken".to_string(),
+                "plain-token-for-test".to_string(),
+            )]),
+            ..Default::default()
+        };
+        let mut root = serde_json::json!({ "mcpServers": {} });
+
+        super::merge_json_mcp_entry(&mut root, "f2c-mcp", &server).unwrap();
+
+        let entry = &root["mcpServers"]["f2c-mcp"];
+        assert_eq!(entry["command"], node.to_string_lossy().as_ref());
+        assert_eq!(entry["args"], serde_json::json!(args));
     }
 }

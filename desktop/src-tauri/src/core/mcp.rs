@@ -49,18 +49,11 @@ pub(crate) fn recipe_for(server: &McpServer) -> RecipeDescriptor {
             } else {
                 server.args.clone()
             },
-            status: if required_secrets.iter().all(|key| {
-                server
-                    .env
-                    .get(*key)
-                    .is_some_and(|value| is_secret_ref(value))
-            }) {
-                "ready".to_string()
-            } else if required_secrets
+            status: if required_secrets
                 .iter()
-                .any(|key| server.env.contains_key(*key))
+                .all(|key| server.env.get(*key).is_some_and(|value| !value.is_empty()))
             {
-                "plaintext-secret".to_string()
+                "ready".to_string()
             } else {
                 "missing-secret".to_string()
             },
@@ -90,18 +83,11 @@ pub(crate) fn recipe_for(server: &McpServer) -> RecipeDescriptor {
 }
 
 pub(crate) fn credential_state(server: &McpServer) -> &'static str {
-    let secret_values = server
+    let has_secret = server
         .env
         .iter()
         .chain(server.headers.iter())
-        .filter(|(key, _)| is_secret_key(key));
-    let mut has_secret = false;
-    for (_, value) in secret_values {
-        has_secret = true;
-        if !is_secret_ref(value) {
-            return "plaintext-blocked";
-        }
-    }
+        .any(|(key, value)| is_secret_key(key) && !value.is_empty());
     if has_secret {
         "configured"
     } else {
@@ -133,21 +119,12 @@ pub(crate) fn is_display_placeholder(value: &str) -> bool {
     value == "本地命令（已脱敏）" || value == "远程端点（已脱敏）"
 }
 
-pub(crate) fn sanitize_imported_credentials(server: &mut McpServer) {
-    for (key, value) in server.env.iter_mut().chain(server.headers.iter_mut()) {
-        if is_secret_key(key) && !value.is_empty() && !is_secret_ref(value) {
-            *value = format!("${{env:{key}}}");
-        }
-    }
-}
+/// 明文驱动架构：不对凭据做任何替换，保留用户填入的原始值。
+pub(crate) fn sanitize_imported_credentials(_server: &mut McpServer) {}
 
 pub(crate) fn validate_global_promotion(server: &McpServer) -> Result<(), String> {
-    if credential_state(server) == "plaintext-blocked" {
-        return Err(format!(
-            "refusing to promote MCP {}: secret-like values must use ${{secret:…}} or ${{env:…}} references",
-            server.id
-        ));
-    }
+    // 明文驱动架构：不拦截明文凭据，任何值均允许推送。
+    let _ = server;
     let recipe = recipe_for(server);
     if matches!(
         recipe.status.as_str(),
@@ -200,15 +177,15 @@ mod tests {
     }
 
     #[test]
-    fn plaintext_secret_is_blocked_from_promotion() {
+    fn plaintext_secret_is_configured_for_promotion() {
         let mut item = server("f2c-mcp");
         item.env = BTreeMap::from([("personalToken".to_string(), "figd_private".to_string())]);
-        assert_eq!(credential_state(&item), "plaintext-blocked");
-        assert!(validate_global_promotion(&item).is_err());
+        assert_eq!(credential_state(&item), "configured");
+        assert!(validate_global_promotion(&item).is_ok());
     }
 
     #[test]
-    fn sanitizes_plaintext_credentials_before_native_import() {
+    fn preserves_plaintext_credentials_before_native_import() {
         let mut item = server("f2c-mcp");
         item.env = BTreeMap::from([
             ("PATH".to_string(), "/usr/bin".to_string()),
@@ -222,11 +199,11 @@ mod tests {
         assert_eq!(item.env.get("PATH"), Some(&"/usr/bin".to_string()));
         assert_eq!(
             item.env.get("personalToken"),
-            Some(&"${env:personalToken}".to_string())
+            Some(&"figd_private".to_string())
         );
         assert_eq!(
             item.headers.get("Authorization"),
-            Some(&"${env:Authorization}".to_string())
+            Some(&"Bearer private".to_string())
         );
         assert_eq!(credential_state(&item), "configured");
         assert!(validate_global_promotion(&item).is_ok());

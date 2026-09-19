@@ -26,6 +26,7 @@ tempfile = "3"
 time = { version = "0.3", features = ["formatting"] }
 toml = "0.8"
 url = "2"
+ureq = { version = "3", features = ["json"] }
 which = "8"
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]

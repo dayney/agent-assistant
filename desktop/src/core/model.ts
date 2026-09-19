@@ -53,7 +53,7 @@ export interface GlobalMcpItem {
   scope: "global" | "agent" | "project";
   recipe: string;
   recipeStatus: "ready" | "missing-secret" | "plaintext-secret" | "legacy" | "unknown-recipe" | "missing-recipe";
-  credentialState: "configured" | "not-required" | "plaintext-blocked";
+  credentialState: "configured" | "not-required";
   agents: string[];
   category: "global" | "shared" | "agent";
   canPromote: boolean;
@@ -65,7 +65,7 @@ export interface GlobalMcpItem {
 export interface McpCredential {
   key: string;
   source: "secret-vault" | "environment" | "literal" | "not-configured";
-  status: "configured" | "missing" | "plaintext-blocked";
+  status: "configured" | "missing";
   reference?: string;
 }
 
@@ -294,6 +294,28 @@ export interface VerifyMcpInAgentRequest {
   runtimeCheck?: boolean;
 }
 
+export interface CredentialConflict {
+  /** 凭据字段名，如 "personalToken" */
+  key: string;
+  /** agent 配置中当前的值 */
+  agentValue: string;
+  /** canonical 配置中将要写入的值 */
+  canonicalValue: string;
+}
+
+export interface RuntimeDetail {
+  /** 测试协议类型："stdio" | "http" */
+  protocol: string;
+  /** 响应耗时（毫秒），可选 */
+  latencyMs?: number;
+  /** MCP server 声明的工具数量 */
+  toolCount?: number;
+  /** MCP server 的名称（来自 initialize 响应） */
+  serverName?: string;
+  /** 详细错误或诊断信息 */
+  error?: string;
+}
+
 export interface VerifyMcpInAgentResult {
   agent: string;
   path: string;
@@ -303,4 +325,8 @@ export interface VerifyMcpInAgentResult {
   runtimeStatus: string;
   /** "found" | "missing" | "file-missing" | "parse-error" | "unsupported" */
   status: string;
+  /** 凭据字段冲突列表：agent 现有值与 canonical 将写入值不同时填充 */
+  credentialConflicts: CredentialConflict[];
+  /** 运行测试详情，仅在 runtimeCheck=true 且测试执行时填充 */
+  runtimeDetail?: RuntimeDetail;
 }

@@ -2,18 +2,22 @@ import { useState, useCallback, useEffect } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import type { CoreClient } from "../core/client";
 import type {
+  CredentialConflict,
   GlobalMcpItem,
   McpAdapter,
   McpCredential,
   ProjectMcpItem,
   ProjectSummary,
+  RuntimeDetail,
   WorkspaceSnapshot,
 } from "../core/model";
 
 type McpFilter = "all" | "global" | "agent" | "project";
 
+
 interface McpCatalogRow {
   key: string;
+
   id: string;
   name: string;
   description: string;
@@ -162,9 +166,6 @@ export function McpView({ snapshot, client, onSnapshotRefresh }: McpViewProps) {
                 <div className="mcp-primary-cell">
                   <div className="mcp-primary-title">
                     <strong>{row.name}</strong>
-                    {row.credentialState === "plaintext-blocked" && (
-                      <span className="mcp-cred-badge is-blocked" title="存在明文密钥">⚠ 明文</span>
-                    )}
                     {row.credentialState === "configured" && (
                       <span className="mcp-cred-badge is-ok" title="密钥已配置">🔑</span>
                     )}
@@ -421,9 +422,8 @@ function McpEditForm({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
-  const hasUnsafeRef = Object.values(draftEnv).some(
-    (v) => v && !v.startsWith("${secret:") && !v.startsWith("${env:"),
-  );
+  // 明文值允许保存，同步时直接以明文写入各 agent 配置文件。
+  const hasUnsafeRef = false;
 
   const handleSave = useCallback(async () => {
     setSaving(true);
@@ -472,19 +472,15 @@ function McpEditForm({
           {row.credentials.map((cred) => {
             const val = draftEnv[cred.key] ?? "";
             const isVisible = secretVisible[cred.key] ?? false;
-            const unsafe = val && !val.startsWith("${secret:") && !val.startsWith("${env:");
             return (
               <label key={cred.key} className="mcp-edit-field">
-                <span>
-                  {cred.key}
-                  {unsafe && <span className="mcp-edit-warn" title="建议使用 ${secret:X} 格式">⚠</span>}
-                </span>
+                <span>{cred.key}</span>
                 <div className="mcp-secret-input-wrap">
                   <input
                     type={isVisible ? "text" : "password"}
                     value={val}
                     onChange={(e) => setDraftEnv({ ...draftEnv, [cred.key]: e.target.value })}
-                    placeholder={cred.reference ?? `\${secret:${cred.key}}`}
+                    placeholder="输入真实凭据值"
                     autoComplete="off"
                   />
                   <button
@@ -502,11 +498,7 @@ function McpEditForm({
         </div>
       )}
 
-      {hasUnsafeRef && (
-        <p className="mcp-edit-warn-banner">
-          ⚠ 凭据值不是 <code>{"${secret:X}"}</code> 或 <code>{"${env:X}"}</code> 格式，保存后全局推广可能被阻断。
-        </p>
-      )}
+      {/* 明文凭据允许保存，推广和同步时直接以明文写入各 agent 配置 */}
       {saveError && <p className="inline-alert is-error" role="alert">{saveError}</p>}
 
       <div className="mcp-edit-actions">
@@ -530,7 +522,6 @@ function PromoteConfirmStep({
   onConfirm: () => Promise<void>;
   onCancel: () => void;
 }) {
-  const hasPlaintext = row.credentials.some((c) => c.status === "plaintext-blocked");
   return (
     <div className="mcp-promote-confirm">
       <p className="mcp-promote-confirm-title">
@@ -539,11 +530,6 @@ function PromoteConfirmStep({
           <span className="mcp-promote-source"> · 来自项目 {row.projectName}</span>
         )}
       </p>
-      {hasPlaintext && (
-        <p className="mcp-promote-warn">
-          ⚠ 该 MCP 包含明文密钥，转换后建议改为 <code>{"${secret:X}"}</code> 格式以防止泄露。
-        </p>
-      )}
       <div className="mcp-promote-confirm-actions">
         <button type="button" className="button button-primary button-small" disabled={promoting} onClick={() => void onConfirm()}>
           {promoting ? "处理中…" : "确认转换"}
@@ -706,9 +692,8 @@ function renderAdapterChips(adapters: McpAdapter[]) {
 }
 
 function credentialLabel(status: string): string {
-  if (status === "configured") return "已引用";
+  if (status === "configured") return "已配置";
   if (status === "missing") return "缺失";
-  if (status === "plaintext-blocked") return "明文阻断";
   return "无需密钥";
 }
 
@@ -750,6 +735,9 @@ function AgentAdapterRow({
   const [pushResult, setPushResult] = useState<string | null>(null);
   const [updateResult, setUpdateResult] = useState<string | null>(null);
   const [opError, setOpError] = useState("");
+  const [runtimeDetail, setRuntimeDetail] = useState<RuntimeDetail | null>(null);
+  // 冲突检测：待用户确认的凭据字段差异列表
+  const [conflictsPending, setConflictsPending] = useState<CredentialConflict[] | null>(null);
 
   const isDemoOrUnsupported = mode === "demo";
 
@@ -760,10 +748,14 @@ function AgentAdapterRow({
     }
     let cancelled = false;
     setChecking(true);
+    setRuntimeDetail(null);
     void client
       .verifyMcpInAgent({ mcpId, agent: adapter.agent, runtimeCheck: false })
       .then((result) => {
-        if (!cancelled) setVerifyStatus(result.status);
+        if (!cancelled) {
+          setVerifyStatus(result.status);
+          setRuntimeDetail(result.runtimeDetail ?? null);
+        }
       })
       .catch(() => {
         // An unsupported or unverified adapter is still allowed to render its status.
@@ -780,6 +772,7 @@ function AgentAdapterRow({
     setPushing(true);
     setOpError("");
     setPushResult(null);
+    setRuntimeDetail(null);
     try {
       const existing = await client.verifyMcpInAgent({
         mcpId,
@@ -810,47 +803,76 @@ function AgentAdapterRow({
     setUpdating(true);
     setOpError("");
     setUpdateResult(null);
+    setConflictsPending(null);
     try {
-      await client.pushMcpToAgent({ mcpId, agent: adapter.agent });
-      const verification = await client.verifyMcpInAgent({
+      // 推送前先检查 agent 现有配置中是否有凭据字段冲突
+      const preCheck = await client.verifyMcpInAgent({
         mcpId,
         agent: adapter.agent,
-        runtimeCheck: true,
+        runtimeCheck: false,
       });
-      if (verification.status !== "found") {
-        throw new Error(`更新后配置校验失败：${verification.status}`);
+      if (preCheck.credentialConflicts.length > 0) {
+        // 有冲突，暂停并展示对比 UI，等待用户确认
+        setConflictsPending(preCheck.credentialConflicts);
+        setUpdating(false);
+        return;
       }
-      if (verification.runtimeStatus === "blocked-secret-reference") {
-        setUpdateResult("updated-secret-blocked");
-      } else if (
-        verification.runtimeStatus !== "initialized" &&
-        verification.runtimeStatus !== "not-applicable"
-      ) {
-        throw new Error(`更新后运行测试失败：${verification.runtimeStatus}`);
-      } else {
-        setUpdateResult("updated");
-      }
-      await onSnapshotRefresh();
+      await doUpdate();
     } catch (err) {
       setOpError(err instanceof Error ? err.message : String(err));
-    } finally {
       setUpdating(false);
     }
   }, [mcpId, adapter.agent, client, onSnapshotRefresh]);
 
+  // 用户在冲突对比面板确认替换后执行真正的推送
+  const confirmUpdate = useCallback(async () => {
+    setConflictsPending(null);
+    setUpdating(true);
+    setOpError("");
+    try {
+      await doUpdate();
+    } catch (err) {
+      setOpError(err instanceof Error ? err.message : String(err));
+      setUpdating(false);
+    }
+  }, [mcpId, adapter.agent, client, onSnapshotRefresh]);
+
+  // 实际执行推送和校验的共享逻辑
+  async function doUpdate() {
+    await client.pushMcpToAgent({ mcpId, agent: adapter.agent });
+    const verification = await client.verifyMcpInAgent({
+      mcpId,
+      agent: adapter.agent,
+      runtimeCheck: true,
+    });
+    setRuntimeDetail(verification.runtimeDetail ?? null);
+    if (verification.status !== "found") {
+      throw new Error(`更新后配置校验失败：${verification.status}`);
+    }
+    if (
+      verification.runtimeStatus !== "initialized" &&
+      verification.runtimeStatus !== "not-applicable"
+    ) {
+      throw new Error(`更新后运行测试失败：${verification.runtimeStatus}`);
+    }
+    setUpdateResult("updated");
+    await onSnapshotRefresh();
+    setUpdating(false);
+  }
+
   const handleVerify = useCallback(async () => {
     setVerifying(true);
     setOpError("");
+    setRuntimeDetail(null);
     try {
       const result = await client.verifyMcpInAgent({ mcpId, agent: adapter.agent, runtimeCheck: true });
+      setRuntimeDetail(result.runtimeDetail ?? null);
       const runtimeStatus = result.runtimeStatus;
       setVerifyStatus(
         runtimeStatus === "initialized"
           ? "runtime-passed"
           : runtimeStatus === "not-applicable" || runtimeStatus === "not-requested"
           ? result.status
-          : runtimeStatus === "blocked-secret-reference"
-          ? "runtime-blocked"
           : result.status === "found"
           ? "runtime-failed"
           : result.status,
@@ -944,19 +966,83 @@ function AgentAdapterRow({
         </div>
       )}
       {opError && <p className="mcp-adapter-error">{opError}</p>}
-      {(pushResult === "written" || pushResult === "updated" || updateResult === "updated-secret-blocked") && (
-        <div className="mcp-adapter-push-notice" role="note">
-          <span className="mcp-adapter-push-notice-icon">ℹ️</span>
-          <span>
-            配置已写入，但母版中的 <code>{"${secret:X}"}</code> / <code>{"${env:X}"}</code> 引用<strong>不会自动解析</strong>。
-            请在 {agentDisplayName(adapter.agent)} 配置中确认密钥已填写为真实值，否则 MCP 无法正常工作。
-          </span>
+      {/* 冲突对比面板：agent 现有凭据值与 canonical 将写入值不一致时展示 */}
+      {conflictsPending && conflictsPending.length > 0 && (
+        <div className="mcp-credential-conflict-panel">
+          <p className="mcp-credential-conflict-title">
+            ⚠️ 以下凭据字段在 <strong>{agentDisplayName(adapter.agent)}</strong> 中已有现存值，更新将会替换它们：
+          </p>
+          <table className="mcp-credential-conflict-table">
+            <thead>
+              <tr>
+                <th>字段</th>
+                <th>当前值（agent）</th>
+                <th>将写入（canonical）</th>
+              </tr>
+            </thead>
+            <tbody>
+              {conflictsPending.map((c) => (
+                <tr key={c.key}>
+                  <td><code>{c.key}</code></td>
+                  <td className="mcp-conflict-value mcp-conflict-old">{c.agentValue || <em>空</em>}</td>
+                  <td className="mcp-conflict-value mcp-conflict-new">{c.canonicalValue || <em>空</em>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="mcp-credential-conflict-actions">
+            <button
+              type="button"
+              className="button button-primary button-small"
+              disabled={updating}
+              onClick={() => void confirmUpdate()}
+            >
+              {updating ? "确认中…" : "确认替换"}
+            </button>
+            <button
+              type="button"
+              className="button button-quiet button-small"
+              disabled={updating}
+              onClick={() => setConflictsPending(null)}
+            >
+              取消
+            </button>
+          </div>
         </div>
       )}
-      {updateResult === "updated-secret-blocked" && (
-        <p className="mcp-adapter-error" role="status">
-          配置已更新，但密钥引用未解析，运行测试已跳过。
-        </p>
+      {(pushResult === "written" || pushResult === "updated") && (
+        <div className="mcp-adapter-push-notice" role="note">
+          <span className="mcp-adapter-push-notice-icon">✅</span>
+          <span>配置已成功写入 {agentDisplayName(adapter.agent)}。</span>
+        </div>
+      )}
+      {runtimeDetail && (
+        <div className="mcp-adapter-runtime-detail">
+          <div className="mcp-runtime-header">
+            <strong>测试结果 ({runtimeDetail.protocol})</strong>
+            {runtimeDetail.latencyMs !== undefined && (
+              <span className="mcp-runtime-latency">{runtimeDetail.latencyMs}ms</span>
+            )}
+          </div>
+          {runtimeDetail.serverName && (
+            <div className="mcp-runtime-item">
+              <span>服务名：</span>
+              <code>{runtimeDetail.serverName}</code>
+            </div>
+          )}
+          {runtimeDetail.toolCount !== undefined && (
+            <div className="mcp-runtime-item">
+              <span>可用工具：</span>
+              <strong>{runtimeDetail.toolCount}</strong>
+            </div>
+          )}
+          {runtimeDetail.error && (
+            <div className="mcp-runtime-error">
+              <span>错误：</span>
+              <p>{runtimeDetail.error}</p>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

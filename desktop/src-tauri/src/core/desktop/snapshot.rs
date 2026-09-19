@@ -1596,11 +1596,11 @@ fn credential_items(server: &source::McpServer) -> Vec<McpCredential> {
                     status: "configured".to_string(),
                     reference: Some(value.clone()),
                 },
-                Some(_) => McpCredential {
+                Some(value) => McpCredential {
                     key,
                     source: "literal".to_string(),
-                    status: "plaintext-blocked".to_string(),
-                    reference: None,
+                    status: "configured".to_string(),
+                    reference: Some(value.clone()),
                 },
                 None => McpCredential {
                     key,

@@ -437,6 +437,33 @@ pub(crate) struct VerifyMcpInAgentRequest {
     pub(crate) runtime_check: bool,
 }
 
+/// 凭据字段在 agent 配置与 canonical 配置之间的值差异
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CredentialConflict {
+    /// 凭据字段名，如 "personalToken"
+    pub(crate) key: String,
+    /// agent 配置中当前的值（可能是明文或引用）
+    pub(crate) agent_value: String,
+    /// canonical 配置中将要写入的值
+    pub(crate) canonical_value: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RuntimeDetail {
+    /// 测试协议类型："stdio" | "http"
+    pub(crate) protocol: String,
+    /// 响应耗时（毫秒），None 表示未完成
+    pub(crate) latency_ms: Option<u64>,
+    /// MCP server 声明的工具数量
+    pub(crate) tool_count: Option<usize>,
+    /// MCP server 的名称（来自 initialize 响应）
+    pub(crate) server_name: Option<String>,
+    /// 详细错误或诊断信息
+    pub(crate) error: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct VerifyMcpInAgentResult {
@@ -448,4 +475,8 @@ pub(crate) struct VerifyMcpInAgentResult {
     pub(crate) runtime_status: String,
     /// "found" | "missing" | "file-missing" | "parse-error" | "unsupported"
     pub(crate) status: String,
+    /// 凭据字段冲突列表：agent 现有值与 canonical 将写入值不同时填充
+    pub(crate) credential_conflicts: Vec<CredentialConflict>,
+    /// 运行测试详情，仅在 runtime_check=true 且测试执行时填充
+    pub(crate) runtime_detail: Option<RuntimeDetail>,
 }
