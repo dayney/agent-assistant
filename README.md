@@ -1,5 +1,7 @@
 # agent-assistant Desktop
 
+[English](./README.md) | [简体中文](./README_zh-CN.md)
+
 agent-assistant is a local desktop application for managing AI coding-agent
 configuration from one canonical source. The repository ships the Desktop app;
 the former public command-line product and documentation website are no longer
