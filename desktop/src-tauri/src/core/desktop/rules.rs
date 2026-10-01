@@ -408,7 +408,7 @@ impl Core {
         &self,
         operation: impl FnOnce() -> Result<T, String>,
     ) -> Result<T, String> {
-        iox::with_exclusive_lock(&self.opts.home.join(".state/agentsync.lock"), operation)
+        iox::with_exclusive_lock(&self.opts.home.join(".state/agent-assistant.lock"), operation)
     }
 
     fn backup_rule(&self, path: &Path) -> Result<PathBuf, String> {
@@ -593,8 +593,8 @@ fn flatten_rendered_rule(body: &str) -> String {
         .lines()
         .filter(|line| {
             let line = line.trim();
-            !line.starts_with("<!-- agentsync:fragment ")
-                && !line.starts_with("<!-- /agentsync:fragment ")
+            !line.starts_with("<!-- agent-assistant:fragment ")
+                && !line.starts_with("<!-- /agent-assistant:fragment ")
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -619,7 +619,7 @@ mod tests {
 
     fn options(dir: &TestDir) -> Options {
         Options {
-            home: dir.path().join("agentsync-home"),
+            home: dir.path().join("agent-assistant-home"),
             projects_root: dir.path().join("projects"),
             native_root: dir.path().join("user-home"),
         }
@@ -631,7 +631,7 @@ mod tests {
         for agent in agents {
             body.push_str(&format!("{agent} = {{ enabled = true }}\n"));
         }
-        fs::write(home.join("agentsync.toml"), body).unwrap();
+        fs::write(home.join("agent-assistant.toml"), body).unwrap();
     }
 
     fn request(agents: &[&str]) -> RuleRequest {
@@ -683,7 +683,7 @@ mod tests {
         let opts = options(&dir);
         fs::create_dir_all(&opts.home).unwrap();
         let config = "# Keep this project note.\n\n[agents.codex]\nenabled = true\n";
-        fs::write(opts.home.join("agentsync.toml"), config).unwrap();
+        fs::write(opts.home.join("agent-assistant.toml"), config).unwrap();
         Core::new(opts.clone())
             .save_rule(SaveRuleRequest {
                 rule: request(&["codex"]),
@@ -691,7 +691,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(
-            fs::read_to_string(opts.home.join("agentsync.toml")).unwrap(),
+            fs::read_to_string(opts.home.join("agent-assistant.toml")).unwrap(),
             config
         );
     }
@@ -836,7 +836,7 @@ mod tests {
         let outside = dir.path().join("outside");
         fs::create_dir_all(&project).unwrap();
         fs::create_dir_all(&outside).unwrap();
-        symlink(&outside, project.join(".agentsync")).unwrap();
+        symlink(&outside, project.join(".agent-assistant")).unwrap();
         let result = Core::new(opts).save_rule(SaveRuleRequest {
             rule: RuleRequest {
                 scope: RuleScope::Project,
@@ -847,7 +847,7 @@ mod tests {
         });
 
         assert!(result.unwrap_err().contains("symlink"));
-        assert!(!outside.join("agentsync.toml").exists());
+        assert!(!outside.join("agent-assistant.toml").exists());
     }
 
     #[cfg(unix)]
@@ -863,7 +863,7 @@ mod tests {
         fs::create_dir_all(&outside).unwrap();
         symlink(&outside, project.join(".windsurf")).unwrap();
         source::write_memory(
-            &project.join(".agentsync"),
+            &project.join(".agent-assistant"),
             &source::Memory {
                 body: "# Project\n".to_string(),
                 fragments: BTreeMap::new(),
@@ -880,7 +880,7 @@ mod tests {
             .get_rules(request)
             .unwrap_err()
             .contains("symlink"));
-        assert!(!outside.join("rules/agentsync.md").exists());
+        assert!(!outside.join("rules/agent-assistant.md").exists());
     }
 
     #[test]
@@ -1036,7 +1036,7 @@ mod tests {
             .unwrap();
         assert_eq!(result.path, project.to_string_lossy());
         assert!(!result.sources.is_empty());
-        assert!(!project.join(".agentsync").exists());
+        assert!(!project.join(".agent-assistant").exists());
         assert!(opts
             .home
             .join(".state/agent-assistant/projects.json")
@@ -1082,6 +1082,6 @@ mod tests {
             .unwrap();
         assert_eq!(proposal.body, "# Unified\n");
         assert_eq!(calls.load(Ordering::Relaxed), 1);
-        assert!(!project.join(".agentsync/memory/AGENTS.md").exists());
+        assert!(!project.join(".agent-assistant/memory/AGENTS.md").exists());
     }
 }

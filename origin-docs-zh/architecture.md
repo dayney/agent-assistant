@@ -1,6 +1,6 @@
 # 架构
 
-agentsync 是如何组合在一起的：数据模型、应用/捕获管道、
+agent-assistant 是如何组合在一起的：数据模型、应用/捕获管道、
 漂移分类器，以及使其值得信赖的安全性和秘密不变量
 足以指出您的真实配置和真实凭据。
 
@@ -12,7 +12,7 @@ agentsync 是如何组合在一起的：数据模型、应用/捕获管道、
 
 ## 1. 三态模型
 
-agentsync继承了chezmoi的三态设计。每一次操作都是一次比较
+agent-assistant继承了chezmoi的三态设计。每一次操作都是一次比较
 **源**（您提交的内容），**目标**（源呈现的内容，
 在内存中计算）和**目的地**（每个代理中磁盘上的内容）。
 
@@ -20,7 +20,7 @@ agentsync继承了chezmoi的三态设计。每一次操作都是一次比较
 
 ```mermaid
 flowchart LR
-    subgraph S["Source — ~/.agentsync/"]
+    subgraph S["Source — ~/.agent-assistant/"]
         TOML["TOML + .md<br/>(hand-editable)"]
     end
     subgraph T["Target — in memory"]
@@ -37,15 +37,15 @@ flowchart LR
 
 
 漂移是与记录在中的 **最后应用的** 哈希值进行哈希比较
-状态：如果目标的哈希值不再与 agentsync 最后写入的内容匹配，则
-文件是在 agentsync 外部编辑的。
+状态：如果目标的哈希值不再与 agent-assistant 最后写入的内容匹配，则
+文件是在 agent-assistant 外部编辑的。
 
 ---
 
 ## 2. 规范模型*是*模式
 
 没有单独的内部 IR。 `internal/source` 中解析的 Go 结构体
-`~/.agentsync/` 中的 TOML/markdown 是规范模型
+`~/.agent-assistant/` 中的 TOML/markdown 是规范模型
 (`source.Canonical`)，适配器直接从它渲染。添加组件
 field 意味着改变这些结构；添加代理意味着添加适配器
 消耗它们——模式是两者之间的契约。
@@ -54,19 +54,19 @@ field 意味着改变这些结构；添加代理意味着添加适配器
 
 ```
 source.Canonical
-├── Config          (agentsync.toml: agents, update defaults, secrets backend, [memory] banner)
+├── Config          (agent-assistant.toml: agents, update defaults, secrets backend, [memory] banner)
 ├── MCPServers      (mcp/*.toml)
 ├── Skills          (skills/<name>/ — SKILL.md + bundled scripts/references/assets)
 ├── Subagents, Commands, Hooks, LSPServers
 ├── Plugins, Marketplaces   (plugins/*.toml, marketplaces/*.toml)
 ├── Memory          (memory/AGENTS.md + fragments/; rendered files get the managed banner — see below)
-└── Project         (overlay loaded from a <root>/.agentsync/ tree, project scope)
+└── Project         (overlay loaded from a <root>/.agent-assistant/ tree, project scope)
 ```
 
 
 
 在**项目范围**，从存储库中第二次加载相同的规范
-`<root>/.agentsync/` 树（相同的布局）并覆盖到用户规范上
+`<root>/.agent-assistant/` 树（相同的布局）并覆盖到用户规范上
 by `project.Merge`：条目按 id/name（项目获胜）、项目内存合并
 已附加，并且排除带有 `disabled = true` 的项目 `plugins/<id>.toml`
 来自该回购协议中的预测。该项目的`[agents]`表**权威**
@@ -75,17 +75,17 @@ by `project.Merge`：条目按 id/name（项目获胜）、项目内存合并
 项目 `[agents]` 在渲染之前被 `requireProjectAgents` 拒绝
 (`internal/cli`)，每个作用域感知命令通过
 `loadProjectedForScope`（`check` 在其自己的加载路径上调用它）；错误
-指向 `agentsync agent add <name> --scope project`。 `import --scope project`
-故意豁免：它是用于引导树的捕获路径。已退役的 M5 单文件 `.agentsync.toml` 标记不再
+指向 `agent-assistant agent add <name> --scope project`。 `import --scope project`
+故意豁免：它是用于引导树的捕获路径。已退役的 M5 单文件 `.agent-assistant.toml` 标记不再
 读取 — `project.Discover` 如果发现迁移错误，则会显示迁移错误。
 
 **托管内存横幅。** 每个渲染的内存文件（`CLAUDE.md`、`AGENTS.md`、
-...) 前面带有一个简短的 agentsync 通知，命名文件并指向编辑
-返回 `.agentsync/memory/AGENTS.md` + `agentsync apply`。每个适配器都会渲染
+...) 前面带有一个简短的 agent-assistant 通知，命名文件并指向编辑
+返回 `.agent-assistant/memory/AGENTS.md` + `agent-assistant apply`。每个适配器都会渲染
 通过一个助手`source.RenderManagedMemory`（它包装了
 `ExpandMemoryImports`），因此横幅在代理之间是字节相同的。它是一个
 *仅渲染的目标文件的属性 - 它被包装在可逆的
-`<!-- agentsync:managed memory-banner -->` 标记（`agentsync:managed`
+`<!-- agent-assistant:managed memory-banner -->` 标记（`agent-assistant:managed`
 命名空间带有每个标记标识符，以便将来的托管标记保留
 明确）并被 `source.StripManagedBanner` 剥离
 返回途中（每个适配器的摄取，加上 `import` /
@@ -93,12 +93,12 @@ by `project.Merge`：条目按 id/name（项目获胜）、项目内存合并
 化合物。因为横幅文本是静态的（只有文件名不同），所以它会进行哈希处理
 在每个渲染上都相同，因此未受影响的文件仍然分类为 `InSync` —
 横幅从不制造漂移。默认情况下它是打开的； `[memory] banner = false`
-`agentsync.toml` 中选择退出（项目叠加层继承用户设置，除非
-它自己设置）。 `agentsync:managed` 标记是**保留**：`checkReservedMarkers`
+`agent-assistant.toml` 中选择退出（项目叠加层继承用户设置，除非
+它自己设置）。 `agent-assistant:managed` 标记是**保留**：`checkReservedMarkers`
 （在 `loadMemory` 和 `WriteMemory` 中）拒绝其主体或片段的规范
 携带它而不是让它与横幅的标记碰撞，并且
-`StripManagedBanner` 匹配 agentsync 的完整渲染横幅（不是裸露的横幅）
-标记），因此它仅删除 agentsync 自己的横幅 - 用户创作的标记块
+`StripManagedBanner` 匹配 agent-assistant 的完整渲染横幅（不是裸露的横幅）
+标记），因此它仅删除 agent-assistant 自己的横幅 - 用户创作的标记块
 被保留，从未被删除。
 
 ---
@@ -133,7 +133,7 @@ type Adapter interface {
   `iox.AtomicWrite` 或破坏性的 `os.*` 系列
   (`os.Remove`/`os.RemoveAll`/`os.WriteFile`/`os.Create`) 直接。 `DestWriter`
   拥有外部冲突备份不变式（备份任何预先存在的文件
-  在覆盖之前，agentsync 尚未拥有）。一条 `forbidigo` lint 规则 — 加上一条
+  在覆盖之前，agent-assistant 尚未拥有）。一条 `forbidigo` lint 规则 — 加上一条
   腰带和支架源扫描测试 (`internal/render/writer_lint_test.go`) —
   在允许的非目标包之外进行任何直接写入都会失败，因此新的
   适配器无法取消备份保证。
@@ -163,7 +163,7 @@ type Adapter interface {
 单独的功能位掩码以与渲染逻辑保持同步。所以
 OpenCode 适配器将 Hook 和 LSP 报告为跳过；克劳德、法典、光标和
 其他 v1 适配器也将 LSP 报告为跳过（Claude Code 从
-插件清单而不是 `settings.json`，并且 agentsync 不会合成
+插件清单而不是 `settings.json`，并且 agent-assistant 不会合成
 v1 中的 Claude 插件；其他没有本地 LSP 配置概念）。
 
 **跳过是键入的，而不是字符串分类的。** `Skip` 带有 `Kind`
@@ -221,12 +221,12 @@ Error 500 (Server Error)!!1500.That’s an error.There was an error. Please try 
   用途。 `IngestPlugins` 将这些 TOML 表解析为 `NativePlugin` 记录。
   与 Claude 不同，Codex 在记录的文件中没有记录市场“获取来源”
   配置位置，因此它不返回 `NativeMarketplace`； `import` 解决
-  每个插件的市场来自agentsync自己的注册市场
+  每个插件的市场来自agent-assistant自己的注册市场
   （警告+跳过任何它不能的），正是克劳德的路径
   自动可用的内置市场。 Codex 渲染从不发出
   `[plugins."x@y"]` 表返回，符合 Claude 规则。
 - **OpenCode**、**Gemini CLI**、**Continue**、**Windsurf**、**Roo Code** 和
-  **Cline** 没有本机插件概念 agentsync 模型（Gemini 使用
+  **Cline** 没有本机插件概念 agent-assistant 模型（Gemini 使用
   扩展； continue 组成 Hub + local 块），所以它们都没有实现
   侧面 — 所有仍然*接收*插件投射的组件（技能、MCP，...）
   `apply` 与其他所有组件一样，因为这就是重点。
@@ -281,7 +281,7 @@ Error 500 (Server Error)!!1500.That’s an error.There was an error. Please try 
 `plugin:agent` 表单是*范围标识符* Claude Code 源自插件
 目录，从来没有 `name` 值，并且 `:` 被拒绝
 `source.ValidateComponentID`（它成为文件名，冒号在
-窗户）。插件 ID 来自市场，不受 agentsync 的信任
+窗户）。插件 ID 来自市场，不受 agent-assistant 的信任
 边界，因此每个派生名称都会通过相同的写入边界重新验证
 在到达路径或诊断之前进行消毒。
 
@@ -403,7 +403,7 @@ vs `→ write` 并预览外部碰撞备份，并打印计划/报告 —
 
 ## 5. 捕获管道（目标 ▶ 源）
 
-反向路径 — 由 `agentsync import` 和协调的 `[w]rite-back` 使用 —
+反向路径 — 由 `agent-assistant import` 和协调的 `[w]rite-back` 使用 —
 只执行一个函数 `capture.Capture`：
 
 
@@ -415,7 +415,7 @@ flowchart LR
     CAP --> RR["secrets.ReReferenceCanonical<br/>(cleartext → ${secret:…})"]
     RR --> PRES["preserve targeting<br/>(agents source-only; enabled if ingest carried none)"]
     PRES --> WR["source.Write* (templated only)"]
-    WR --> SRC["~/.agentsync/*.toml"]
+    WR --> SRC["~/.agent-assistant/*.toml"]
 ```
 
 
@@ -436,7 +436,7 @@ while `enabled` — 某些目的地*确实*携带（Codex 读取本机
 *删除*规范文件而不通过捕获：`reconcile`的
 当用户写回a时，`removeDroppedSource`取消链接`mcp/<id>.toml`
 目标端服务器删除 — 按键门控，`withinDir`-限制为
-`~/.agentsync` - 以及导入的陈旧钩子退休调用 `source.RemoveHooks`
+`~/.agent-assistant` - 以及导入的陈旧钩子退休调用 `source.RemoveHooks`
 在 `hooks/<event>.toml` 上。纯粹的删除不包含可重新引用的内容，因此
 漏斗的秘密保证不起作用；任何写*内容*的东西
 返回仍然必须经过`capture.Capture`。）
@@ -451,7 +451,7 @@ while `enabled` — 某些目的地*确实*携带（Codex 读取本机
 
 - **`import`** 跳过插件提供的组件，并带有警告命名
   插件，如果用户明确指定一个插件，则会直接出错。一个适配器的
-  `Ingest` 读取代理的本机配置，其中呈现文件 agentsync
+  `Ingest` 读取代理的本机配置，其中呈现文件 agent-assistant
   插件与手写的插件没有什么区别——所以导入项目
   单独插件（`pluginProvided`）并按组件名称匹配，即
   现在插件组件已经命名了。如果该预测失败
@@ -562,7 +562,7 @@ char 值以避免子字符串重写不相关的文本），因为拒绝
 `apply` 永远不会阻止或提示其中任何一个 — 它始终会完成运行。
 只有 `foreign-collision` 和 `orphan-drifted` 在执行之前获得每个文件的备份
 写入/删除（见下文）：这是目的地保存的两种情况
-内容 agentsync 尚未拥有状态。 `drift` 和 `conflict` 是
+内容 agent-assistant 尚未拥有状态。 `drift` 和 `conflict` 是
 根据定义已经属于国有，因此编写者的每个文件备份路径
 (`Writer.maybeBackupFileOp`) 跳过它们并直接覆盖 — 手
 编辑完全丢失； `reconcile` 是您首先捕获它的方式，并且是用户范围
@@ -576,7 +576,7 @@ apply 的目标 git-versioning （上面第 4 节，默认 `prompt`，选择退�
 没有备份就被覆盖，就像整个文件漂移/冲突一样。两个
 那里存在更窄的例外：拥有的顶级部分（`mcpServers`，
 `hooks`, …) 持有外部标量/数组而不是对象 - 这可以
-只意味着那里写了其他东西，因为agentsync从不存储任何东西
+只意味着那里写了其他东西，因为agent-assistant从不存储任何东西
 但是一个拥有密钥的对象——无条件备份整个文件，
 无需咨询所有权；以及任何一个无主、不同的指针
 另一个拥有的文件中的其他位置会触发整个文件备份，作为
@@ -601,7 +601,7 @@ apply 的目标 git-versioning （上面第 4 节，默认 `prompt`，选择退�
 从未在未保存的情况下被破坏）。如果预删除读取由于任何其他原因失败
 比“已经消失”——`EACCES`、`EIO`、`EISDIR` 或不规则形状（如
 读取会阻塞而不是失败的 FIFO — 一个删除被 **跳过**
-带有警告而不是盲目执行：agentsync 无法判断是否
+带有警告而不是盲目执行：agent-assistant 无法判断是否
 目的地保存了未同步的编辑，并且聚合永远不值得丢失数据。的
 运行本身会继续，因为在失败时，挥之不去的孤儿不会丢失数据
 apply 会楔入所有其他代理的写入。 **重试跳过的删除**：
@@ -622,7 +622,7 @@ Agents 目录 — 它的文档明确指出两个相同的 `name` 定义合二为
 来自规范源，该源之前一直徘徊到 `reconcile`。
 
 **粒度。** 按 **JSON 跟踪结构化文件 (JSON/JSONC/TOML)
-指针**，因此agentsync可以在`~/.claude.json`内拥有`$.mcpServers.github`
+指针**，因此agent-assistant可以在`~/.claude.json`内拥有`$.mcpServers.github`
 没有触摸按键就不会写字。那些未触及的键是**外键**
 — 出现在 `status` 中，但从未进入分类器。如果是结构化文件
 解析失败，算法在整个文件上降级到文件级别。
@@ -737,11 +737,11 @@ backstop 单独扫描 `Extra` (`scanExtraResidual`) 并拒绝写入
 将通过它保留一个实时的秘密值。
 
 ** `__` 前缀是代理同步保留的 `Extra` 命名空间。** `__` 前缀
-`Extra` 键是 agentsync-INTERNAL 往返元数据，绝不是逐字本机
+`Extra` 键是 agent-assistant-INTERNAL 往返元数据，绝不是逐字本机
 字段 — 当前唯一使用的是 continuedev 的 `__block_version` / `__block_schema`，
 通过Continue MCP块的`version`/`schema`标头往返
 共享 `Extra` 地图。因为 `Extra` 是一个 **共享** 规范字段，所以此命名空间
-往返双方对称地由 agentsync 拥有：共享
+往返双方对称地由 agent-assistant 拥有：共享
 `claude.MergeExtra`（渲染）永远不会将 `__` 键投影到目标中，并且
 `claude.ExtraNativeKeys`（捕获）从不摄取 - 所以一个适配器是合成的
 密钥永远不会泄漏到另一个代理的本机配置中，以及杂散的本机 `__`
@@ -781,7 +781,7 @@ backstop 单独扫描 `Extra` (`scanExtraResidual`) 并拒绝写入
 ## 10. 首次运行升级通知
 
 如果用户不知道的话，破坏性的重命名只是半途而废，并且
-agentsync 在其通过的任何渠道上**没有可用的安装后挂钩**：
+agent-assistant 在其通过的任何渠道上**没有可用的安装后挂钩**：
 `go install` 根本没有，Homebrew *cask* 的 `caveats` 仅在
 安装时，Scoop什么都没有，只有deb/rpm有真正的脚本。所以一个
 基于钩子的消息只会到达少数人，而默默地错过其他所有人。的
@@ -827,10 +827,10 @@ agentsync 在其通过的任何渠道上**没有可用的安装后挂钩**：
 1. **stderr，始终** — `status --json` / `diff --json` / `explain --json` 管道
    它们在标准输出上的有效负载，并且那里的横幅会破坏调用者解析的内容。
 2. **永远不要全新安装。**对于没有任何问题的用户来说，没有任何东西会被破坏。
-   配置。触发器是常规的 `agentsync.toml`，而不是主目录：
+   配置。触发器是常规的 `agent-assistant.toml`，而不是主目录：
    项目范围用户的家是由中央政府创建的，而不是由`init`创建的。
    当家不在时写下记录也“具体化”了它，所以
-   用户的第一个 `agentsync init` 会拒绝并显示“已包含文件” —
+   用户的第一个 `agent-assistant init` 会拒绝并显示“已包含文件” —
    因此 `init` 为记录本身播种 (`seedUpgradeNoticeRecord`)，并且
    今天设置的机器后来再也不会被告知早于它的重命名。
 3. **对于无版本 (`dev`) 构建保持沉默**，这使其远离本地
@@ -878,7 +878,7 @@ chezmoi/Stow `.state/` 的用户未被忽略。结构防护固定附加
 
 ## 11. 输出——一个诊断词汇
 
-agentsync 打印的所有内容都是两件事之一，并且 `internal/ui` 是唯一的
+agent-assistant 打印的所有内容都是两件事之一，并且 `internal/ui` 是唯一的
 决定两者外观的地方。
 
 | |它是什么 |流 |渲染|
@@ -888,12 +888,12 @@ agentsync 打印的所有内容都是两件事之一，并且 `internal/ui` 是�
 
 **为什么这是一个架构问题而不是样式问题。** Issue #211 报告了
 纠正被视为损坏工具的故意致命错误，以及格式
-原因是： `agentsync: render codex: …` 打印为左齐平、未着色和
+原因是： `agent-assistant: render codex: …` 打印为左齐平、未着色和
 未标记，直接位于来自不同的 `2026/07/28 15:03:45 WARN …` 行下方
 子系统。致命事件与警告没有什么区别。原因是
 三个不相关的效果图并存——
 
-1.命令手动添加自己的前缀（`p.Yellow("agentsync:")`，
+1.命令手动添加自己的前缀（`p.Yellow("agent-assistant:")`，
    `p.Cyan("note:")`、`p.Yellow("warning:")`、裸 `•`)；
 2. 名为 `slog.Warn` 的库包，并且**未安装任何处理程序**，因此
    这些都属于 stdlib 默认值并打印有挂钟
@@ -920,7 +920,7 @@ root 命令而不是在包状态下跨越 `main` 边界。来自 `internal/marke
   仍然到达日志文件——这是 CI 读取它的地方。
 - *颜色是按流解析的，而不是按打印机解析的。* `auto` 询问是否
   目的地是一个终端，stdout 和 stderr 是不同的目的地：
-  来自终端的 `agentsync apply 2>err.log` 有一个 TTY 标准输出和一个文件标准错误。
+  来自终端的 `agent-assistant apply 2>err.log` 有一个 TTY 标准输出和一个文件标准错误。
   一项从 `Out` 中删除并重新用于 `Err` 的决定将 ANSI 写入该文件 —
   该规则所禁止的确切泄漏 — 并且由于每个诊断都会进入 `Err`，
   这是常见的路径，而不是特殊情况。 `ui.Printer` 因此持有两个
@@ -956,7 +956,7 @@ Error 500 (Server Error)!!1500.That’s an error.There was an error. Please try 
 **记录的分层异常（`opencode → state`）。**适配器否则取决于
 仅在 `source`、`secrets` 和 infra 叶上。 OpenCode 适配器就是其中之一
 例外：它的 `Ingest` 读取应用状态文件 (`internal/state`) 来构建
-*所有权过滤器*因此它仅重新捕获agentsync实际写入的代理/命令，
+*所有权过滤器*因此它仅重新捕获agent-assistant实际写入的代理/命令，
 从未在 OpenCode 的共享 `agents/`/`commands/` 目录中手工编写同级（问题
 ＃148）。这是一个故意的、开放代码范围的依赖关系——一般修复（线程
 从 CLI 调用者设置的拥有路径，因此没有适配器接触 `state`) 是
@@ -988,7 +988,7 @@ React/TypeScript 用户界面。它的 Rust 命令不解析 TOML、Agent 文件�
 秘密。他们启动 `agent-assistant-core` Go sidecar 并交换一个 JSON
 通过标准输入/标准输出的每个命令的请求/响应。边车复用
 `source.Load`、共享生产适配器注册表、`render`、`drift` 和
-`state`；桌面是现有 agentsync 合约的创作界面，
+`state`；桌面是现有 agent-assistant 合约的创作界面，
 不是第二个配置引擎。
 
 本地库存是证据，而不是政策。它的出处被标记为 `agent`
@@ -1006,8 +1006,8 @@ Tauri 应用程序的默认设置。演示数据仅在显式的情况下可用
 
 ### 规则编写和同步
 
-全局规则源是`~/.agentsync/memory/`；项目规则源是
-`<project>/.agentsync/memory/`。仅内存模型通过相同的方式呈现
+全局规则源是`~/.agent-assistant/memory/`；项目规则源是
+`<project>/.agent-assistant/memory/`。仅内存模型通过相同的方式呈现
 CLI 应用适配器，然后过滤到 `SourceID == memory/AGENTS.md`。核心
 将所需的、最后应用的和目标哈希值与九种情况的漂移进行比较
 分类器。 `clean`、`pending`、`new` 和 `converged` 是安全的；原生漂移，
@@ -1022,9 +1022,9 @@ CLI 应用适配器，然后过滤到 `SourceID == memory/AGENTS.md`。核心
 其他组件状态。
 
 手动项目导入
-`~/.agentsync/.state/agent-assistant/projects.json`。导入验证和记录
+`~/.agent-assistant/.state/agent-assistant/projects.json`。导入验证和记录
 路径，然后要求适配器提供无害的探测，只是为了获取它们的
-已验证的项目规则目标路径。它不会初始化 `.agentsync/`
+已验证的项目规则目标路径。它不会初始化 `.agent-assistant/`
 项目内部。相同的原生体产生确定性的提议；
 仅在明确的用户操作下，才可以将不同的主体发送到已安装的
 只读临时会话中的 Codex CLI，忽略了项目规则并且

@@ -1,5 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { Eye, EyeOff } from "lucide-react";
+import { McpRuntimeResult } from "../components/McpRuntimeResult";
+import { mcpTestOutcome } from "../core/mcp-test-state";
 import type { CoreClient } from "../core/client";
 import type {
   CredentialConflict,
@@ -135,11 +137,11 @@ export function McpView({ snapshot, client, onSnapshotRefresh }: McpViewProps) {
 
         <div className="mcp-catalog" role="table" aria-label="MCP 配置目录">
           <div className="mcp-catalog-head" role="row">
-            <span>MCP</span>
-            <span>作用域</span>
-            <span>适配 Agent</span>
-            <span>端点</span>
-            <span></span>
+            <span role="columnheader">MCP</span>
+            <span role="columnheader">作用域</span>
+            <span role="columnheader">适配 Agent</span>
+            <span role="columnheader">端点</span>
+            <span role="columnheader" aria-label="展开详情"></span>
           </div>
           {visibleRows.length === 0 ? (
             <div className="empty-state" role="row">
@@ -163,7 +165,7 @@ export function McpView({ snapshot, client, onSnapshotRefresh }: McpViewProps) {
                 tabIndex={0}
                 onKeyDown={(e) => e.key === "Enter" && setExpandedKey(isExpanded ? null : row.key)}
               >
-                <div className="mcp-primary-cell">
+                <div className="mcp-primary-cell" role="cell">
                   <div className="mcp-primary-title">
                     <strong>{row.name}</strong>
                     {row.credentialState === "configured" && (
@@ -176,21 +178,21 @@ export function McpView({ snapshot, client, onSnapshotRefresh }: McpViewProps) {
                   )}
                 </div>
 
-                <div className="mcp-scope-cell">
+                <div className="mcp-scope-cell" role="cell">
                   <span className={`scope-chip scope-${row.scope}`}>{row.scopeLabel}</span>
                   <small>{row.projectName ?? ""}</small>
                 </div>
 
-                <div className="mcp-adapter-cell">
+                <div className="mcp-adapter-cell" role="cell">
                   {renderAdapterChips(row.adapters)}
                 </div>
 
-                <div className="mcp-runtime-cell">
+                <div className="mcp-runtime-cell" role="cell">
                   <strong>{row.recipe ? row.recipe : "—"}</strong>
                   <small title={row.endpoint}>{row.endpoint}</small>
                 </div>
 
-                <div className="mcp-action-cell">
+                <div className="mcp-action-cell" role="cell">
                   <span className={`mcp-expand-chevron${isExpanded ? " is-open" : ""}`} aria-hidden="true">›</span>
                 </div>
               </div>
@@ -199,17 +201,20 @@ export function McpView({ snapshot, client, onSnapshotRefresh }: McpViewProps) {
             if (!isExpanded) return [catalogRow];
 
             const drawerEl = (
-              <McpRowDrawer
-                key={`drawer-${row.key}`}
-                row={row}
-                promoting={promoting}
-                operationKey={operationKey}
-                client={client}
-                mode={snapshot.mode}
-                onPromote={promote}
-                onSaved={onSnapshotRefresh}
-                onClose={() => setExpandedKey(null)}
-              />
+              <div key={`drawer-${row.key}`} role="row">
+                <div role="cell" aria-colspan={5}>
+                  <McpRowDrawer
+                    row={row}
+                    promoting={promoting}
+                    operationKey={operationKey}
+                    client={client}
+                    mode={snapshot.mode}
+                    onPromote={promote}
+                    onSaved={onSnapshotRefresh}
+                    onClose={() => setExpandedKey(null)}
+                  />
+                </div>
+              </div>
             );
             return [catalogRow, drawerEl];
           })}
@@ -268,6 +273,7 @@ function McpRowDrawer({
   const [confirmPromote, setConfirmPromote] = useState(false);
   const [importingFrom, setImportingFrom] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<string | null>(null);
+  const [testTarget, setTestTarget] = useState("");
   const canEdit = row.scope === "global" && mode !== "demo";
 
   const handleImportNative = async (agent: string) => {
@@ -362,11 +368,25 @@ function McpRowDrawer({
 
           <section className="mcp-detail-section">
             <p className="eyebrow">Agent 适配</p>
+            {(row.recipe === "f2c-mcp" || row.serverId === "f2c-mcp") && (
+              <label className="mcp-test-target">
+                <span>功能测试用的 Figma 节点链接</span>
+                <input
+                  type="url"
+                  value={testTarget}
+                  onChange={(event) => setTestTarget(event.target.value)}
+                  placeholder="https://www.figma.com/design/…?node-id=…"
+                />
+                <small>使用当前 Token 实际导出该节点的图片；链接仅用于本次测试，不写入配置。</small>
+              </label>
+            )}
             <div className="mcp-detail-adapters">
               {row.adapters.length ? row.adapters.map((adapter) => (
                 <AgentAdapterRow
                   key={adapter.agent}
                   mcpId={row.serverId}
+                  testTarget={testTarget}
+                  configurationVersion={JSON.stringify([row.endpoint, row.recipe, row.credentials])}
                   adapter={adapter}
                   client={client}
                   mode={mode}
@@ -650,7 +670,7 @@ function projectRow(project: ProjectSummary, item: ProjectMcpItem): McpCatalogRo
     endpoint: item.endpoint,
     scope: "project",
     scopeLabel: "项目",
-    sourceLabel: `${project.path}/.agentsync/mcp/${item.id}.toml`,
+    sourceLabel: `${project.path}/.agent-assistant/mcp/${item.id}.toml`,
     projectPath: project.path,
     projectName: project.name,
     recipe: item.recipe,
@@ -714,12 +734,16 @@ function adapterLabel(status: string): string {
 // ── 单个 Agent 适配行（含「适配」和「测试」按钮） ─────────────────────────────
 function AgentAdapterRow({
   mcpId,
+  testTarget,
+  configurationVersion,
   adapter,
   client,
   mode,
   onSnapshotRefresh,
 }: {
   mcpId: string;
+  testTarget: string;
+  configurationVersion: string;
   adapter: McpAdapter;
   client: CoreClient;
   mode: string;
@@ -733,7 +757,15 @@ function AgentAdapterRow({
   const [pushResult, setPushResult] = useState<string | null>(null);
   const [updateResult, setUpdateResult] = useState<string | null>(null);
   const [opError, setOpError] = useState("");
-  const [runtimeDetail, setRuntimeDetail] = useState<RuntimeDetail | null>(null);
+  const [runtimeResult, setRuntimeResult] = useState<{
+    status: string;
+    detail: RuntimeDetail | null;
+    target: string;
+    configurationVersion: string;
+  } | null>(null);
+  const currentRuntime = runtimeResult?.target === testTarget
+    && runtimeResult.configurationVersion === configurationVersion ? runtimeResult : null;
+  const runtimeOutcome = currentRuntime ? mcpTestOutcome(currentRuntime.status, currentRuntime.detail) : null;
   // 冲突检测：待用户确认的凭据字段差异列表
   const [conflictsPending, setConflictsPending] = useState<CredentialConflict[] | null>(null);
 
@@ -746,13 +778,12 @@ function AgentAdapterRow({
     }
     let cancelled = false;
     setChecking(true);
-    setRuntimeDetail(null);
+    setRuntimeResult(null);
     void client
       .verifyMcpInAgent({ mcpId, agent: adapter.agent, runtimeCheck: false })
       .then((result) => {
         if (!cancelled) {
           setVerifyStatus(result.status);
-          setRuntimeDetail(result.runtimeDetail ?? null);
         }
       })
       .catch(() => {
@@ -764,13 +795,13 @@ function AgentAdapterRow({
     return () => {
       cancelled = true;
     };
-  }, [mcpId, adapter.agent, client, mode]);
+  }, [mcpId, adapter.agent, client, mode, configurationVersion]);
 
   const handlePush = useCallback(async () => {
     setPushing(true);
     setOpError("");
     setPushResult(null);
-    setRuntimeDetail(null);
+    setRuntimeResult(null);
     try {
       const existing = await client.verifyMcpInAgent({
         mcpId,
@@ -797,7 +828,7 @@ function AgentAdapterRow({
     }
   }, [mcpId, adapter.agent, client, onSnapshotRefresh]);
 
-  const handleUpdate = useCallback(async () => {
+  const handleUpdate = async () => {
     setUpdating(true);
     setOpError("");
     setUpdateResult(null);
@@ -820,10 +851,10 @@ function AgentAdapterRow({
       setOpError(err instanceof Error ? err.message : String(err));
       setUpdating(false);
     }
-  }, [mcpId, adapter.agent, client, onSnapshotRefresh]);
+  };
 
   // 用户在冲突对比面板确认替换后执行真正的推送
-  const confirmUpdate = useCallback(async () => {
+  const confirmUpdate = async () => {
     setConflictsPending(null);
     setUpdating(true);
     setOpError("");
@@ -833,27 +864,26 @@ function AgentAdapterRow({
       setOpError(err instanceof Error ? err.message : String(err));
       setUpdating(false);
     }
-  }, [mcpId, adapter.agent, client, onSnapshotRefresh]);
+  };
 
   // 实际执行推送和校验的共享逻辑
   async function doUpdate() {
+    setRuntimeResult(null);
     await client.pushMcpToAgent({ mcpId, agent: adapter.agent });
     const verification = await client.verifyMcpInAgent({
       mcpId,
       agent: adapter.agent,
       runtimeCheck: true,
+      testTarget,
     });
-    setRuntimeDetail(verification.runtimeDetail ?? null);
+    setVerifyStatus(verification.status);
+    setRuntimeResult({
+      status: verification.runtimeStatus, detail: verification.runtimeDetail ?? null,
+      target: testTarget, configurationVersion,
+    });
     if (verification.status !== "found") {
       throw new Error(`更新后配置校验失败：${verification.status}`);
     }
-    if (
-      verification.runtimeStatus !== "initialized" &&
-      verification.runtimeStatus !== "not-applicable"
-    ) {
-      throw new Error(`更新后运行测试失败：${verification.runtimeStatus}`);
-    }
-    setVerifyStatus(verification.runtimeStatus === "initialized" ? "runtime-passed" : verification.status);
     setUpdateResult("updated");
     await onSnapshotRefresh();
     setUpdating(false);
@@ -862,64 +892,41 @@ function AgentAdapterRow({
   const handleVerify = useCallback(async () => {
     setVerifying(true);
     setOpError("");
-    setRuntimeDetail(null);
+    setRuntimeResult(null);
     try {
-      const result = await client.verifyMcpInAgent({ mcpId, agent: adapter.agent, runtimeCheck: true });
-      setRuntimeDetail(result.runtimeDetail ?? null);
-      const runtimeStatus = result.runtimeStatus;
-      setVerifyStatus(
-        runtimeStatus === "initialized"
-          ? "runtime-passed"
-          : runtimeStatus === "not-applicable" || runtimeStatus === "not-requested"
-          ? result.status
-          : result.status === "found"
-          ? "runtime-failed"
-          : result.status,
-      );
+      const result = await client.verifyMcpInAgent({ mcpId, agent: adapter.agent, runtimeCheck: true, testTarget });
+      setVerifyStatus(result.status);
+      setRuntimeResult({
+        status: result.runtimeStatus, detail: result.runtimeDetail ?? null,
+        target: testTarget, configurationVersion,
+      });
     } catch (err) {
       setOpError(err instanceof Error ? err.message : String(err));
     } finally {
       setVerifying(false);
     }
-  }, [mcpId, adapter.agent, client]);
+  }, [mcpId, adapter.agent, client, testTarget, configurationVersion]);
 
-  const hasMatchingConfig = ["found", "runtime-passed", "runtime-blocked", "runtime-failed"].includes(
-    verifyStatus ?? "",
-  );
+  const hasMatchingConfig = verifyStatus === "found";
 
-  const dot = verifyStatus === "found" || verifyStatus === "runtime-passed"
+  const dot = runtimeOutcome === "passed" && hasMatchingConfig
     ? "🟢"
-    : verifyStatus === "missing" || verifyStatus === "file-missing" || verifyStatus === "mismatch"
-    ? "⚫"
-    : verifyStatus === "parse-error" || verifyStatus === "runtime-failed" || verifyStatus === "runtime-blocked"
-    ? "🟡"
-    : adapter.status === "native"
-    ? "🟢"
-    : adapter.status === "partial"
+    : currentRuntime || verifyStatus === "parse-error"
     ? "🟡"
     : "⚫";
 
+  const verifyStatusMap: Record<string, string> = {
+    "found": "配置一致",
+    "missing": "未配置",
+    "file-missing": "配置文件不存在",
+    "parse-error": "配置文件格式异常",
+    "mismatch": "配置内容不一致",
+    "unsupported": "不支持自动写入",
+  };
+
   const verifyLabel = checking
     ? "检查适配状态…"
-    : verifyStatus === "runtime-passed"
-    ? "运行测试通过"
-    : verifyStatus === "found"
-    ? "文件一致"
-    : verifyStatus === "missing"
-    ? "未配置"
-    : verifyStatus === "file-missing"
-    ? "配置文件不存在"
-    : verifyStatus === "parse-error"
-    ? "配置文件格式异常"
-    : verifyStatus === "mismatch"
-    ? "配置内容不一致"
-    : verifyStatus === "runtime-blocked"
-    ? "密钥引用未解析"
-    : verifyStatus === "runtime-failed"
-    ? "运行测试失败"
-    : verifyStatus === "unsupported"
-    ? "不支持自动写入"
-    : null;
+    : verifyStatus ? (verifyStatusMap[verifyStatus] ?? null) : null;
 
   return (
     <div className="mcp-adapter-action-row">
@@ -930,6 +937,10 @@ function AgentAdapterRow({
           ? <span className="mcp-adapter-verify-label">{verifyLabel}</span>
           : <span className="mcp-adapter-status-label">{adapterLabel(adapter.status)}</span>
         }
+        <span className="mcp-adapter-verify-label">
+          {verifying || updating ? "测试中…" : runtimeOutcome === "passed" ? "功能调用通过"
+            : runtimeOutcome === "failed" ? "测试失败" : "功能未验证"}
+        </span>
       </div>
       {!isDemoOrUnsupported && (
         <div className="mcp-adapter-btns">
@@ -1015,34 +1026,7 @@ function AgentAdapterRow({
           <span>配置已成功写入 {agentDisplayName(adapter.agent)}。</span>
         </div>
       )}
-      {runtimeDetail && (
-        <div className="mcp-adapter-runtime-detail">
-          <div className="mcp-runtime-header">
-            <strong>测试结果 ({runtimeDetail.protocol})</strong>
-            {runtimeDetail.latencyMs != null && (
-              <span className="mcp-runtime-latency">{runtimeDetail.latencyMs}ms</span>
-            )}
-          </div>
-          {runtimeDetail.serverName && (
-            <div className="mcp-runtime-item">
-              <span>服务名：</span>
-              <code>{runtimeDetail.serverName}</code>
-            </div>
-          )}
-          {runtimeDetail.toolCount != null && (
-            <div className="mcp-runtime-item">
-              <span>可用工具：</span>
-              <strong>{runtimeDetail.toolCount}</strong>
-            </div>
-          )}
-          {runtimeDetail.error && (
-            <div className="mcp-runtime-error">
-              <span>错误：</span>
-              <p>{runtimeDetail.error}</p>
-            </div>
-          )}
-        </div>
-      )}
+      {currentRuntime?.detail && <McpRuntimeResult detail={currentRuntime.detail} />}
     </div>
   );
 }

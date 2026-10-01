@@ -23,17 +23,22 @@ The runtime has two layers:
 The Core is embedded in the Tauri process. There is no companion process or
 JSON-lines IPC boundary in the packaged application.
 
-Canonical user configuration remains under `~/.agentsync/`, with optional
-project configuration under a repository's `.agentsync/` directory. The
+Canonical user configuration remains under `~/.agent-assistant/`, with optional
+project configuration under a repository's `.agent-assistant/` directory. The
 Desktop app does not maintain a second configuration model.
 
 MCP credentials entered or imported in the Desktop app are retained as literal
 values in the canonical files, shown in the credential view, and written to the
 selected Agent's native configuration. They are not converted into environment
 references. Configuration checks compare the actual values; the Test button
-launches the native MCP configuration and performs an `initialize` handshake.
-This checks startup and protocol connectivity, not the credential's access to
-every service operation.
+launches the selected Agent's native MCP configuration, completes the handshake,
+discovers tools, and executes a defined read-only functional probe. F2C tests
+call `get_image` with a user-provided Figma node link and require a valid image
+export URL; Chrome DevTools tests call `list_pages` and require browser pages.
+Missing targets, unknown probes, rejected credentials, or empty results never
+count as functional success. Results show each stage and the test time.
+These probes verify the named MCP operation, not invocation inside the Agent
+application or every tool offered by that server.
 
 ## Local development
 
@@ -76,7 +81,7 @@ just ci              # complete local gate
 ```
 
 Filesystem-writing Rust tests use private temporary directories and never touch
-the real `~/.agentsync/` tree.
+the real `~/.agent-assistant/` tree.
 
 ## Automatic updates
 
@@ -119,7 +124,7 @@ stable `vX.Y.Z` version.
 
 - `desktop/` is the only user-facing product.
 - `desktop/src-tauri/src/core/` contains the embedded Rust domain logic.
-- `.agentsync/` is the canonical project-level agent configuration; generated
+- `.agent-assistant/` is the canonical project-level agent configuration; generated
   agent files must not be edited directly.
 - `origin-docs/` and `origin-docs-zh/` are migration/reference material and are
   not application delivery surfaces.

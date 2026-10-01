@@ -219,7 +219,7 @@ export function createDemoSnapshot(): WorkspaceSnapshot {
     },
     global: {
       canonicalState: "ready",
-      canonicalPath: "~/.agentsync/",
+      canonicalPath: "~/.agent-assistant/",
       rules,
       nativeRules: [
         { agent: "antigravity-ide", kind: "auxiliary", path: "~/.gemini/GEMINI.md", state: "present", reason: "与 Antigravity CLI 和 Gemini CLI 共享" },
@@ -357,8 +357,8 @@ export class DemoClient {
       projectPath: request.projectPath,
       canonicalPath:
         request.scope === "global"
-          ? "~/.agentsync/memory/AGENTS.md"
-          : `${request.projectPath}/.agentsync/memory/AGENTS.md`,
+          ? "~/.agent-assistant/memory/AGENTS.md"
+          : `${request.projectPath}/.agent-assistant/memory/AGENTS.md`,
       body: "# Agent Governance\n\nPrefer the existing project stack and patterns.\n",
       fragments: [],
       agents: request.agents ?? ["codex", "cursor", "gemini"],

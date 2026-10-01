@@ -149,7 +149,7 @@ export function App() {
       </aside>
 
       <main className="main-content">
-        <header className="topbar">
+        <header className="topbar" data-tauri-drag-region>
           <div className="breadcrumbs">
             <span>工作区</span>
             <span aria-hidden="true">/</span>
@@ -204,7 +204,7 @@ export function App() {
           <div className="core-banner" role="status">
             <span aria-hidden="true">●</span>
             <span>
-              <strong>已连接本机 Core</strong> 数据来自 `~/.agentsync`、项目
+              <strong>已连接本机 Core</strong> 数据来自 `~/.agent-assistant`、项目
               Profile 和已检测的 Agent 原生配置。
             </span>
           </div>

@@ -18,7 +18,7 @@ use url::Url;
 impl Core {
     pub(crate) fn read_snapshot(&self) -> Result<WorkspaceSnapshot, String> {
         let global_source = source::load(&self.opts.home)
-            .map_err(|error| format!("load global agentsync source: {error}"))?;
+            .map_err(|error| format!("load global agent-assistant source: {error}"))?;
         let mut project_roots = discover_projects(&self.opts.projects_root)?;
         let registry = state::load_project_registry(&self.project_registry_path())
             .map_err(|error| format!("load imported projects: {error}"))?;
@@ -55,7 +55,7 @@ impl Core {
                 .map(|rule| GlobalRuleItem {
                     id: format!("{}-native-rule", rule.agent),
                     name: format!("{} 全局规则", display_agent_name(&rule.agent)),
-                    description: "来自本机 Agent 原生全局文件，尚未写入 ~/.agentsync canonical。"
+                    description: "来自本机 Agent 原生全局文件，尚未写入 ~/.agent-assistant canonical。"
                         .to_string(),
                     enabled: true,
                     source: "agent".to_string(),
@@ -198,7 +198,7 @@ fn discover_projects(root: &Path) -> Result<BTreeSet<PathBuf>, String> {
 }
 
 fn global_summary(canonical: &source::Canonical, home: &Path) -> Global {
-    let canonical_state = if home.join("agentsync.toml").is_file() {
+    let canonical_state = if home.join("agent-assistant.toml").is_file() {
         "ready"
     } else if home.exists() {
         "empty"
@@ -226,7 +226,7 @@ fn global_summary(canonical: &source::Canonical, home: &Path) -> Global {
         global.rules.push(GlobalRuleItem {
             id: "memory".to_string(),
             name: "全局记忆".to_string(),
-            description: "来自 ~/.agentsync/memory/AGENTS.md 的公共 Agent 规则。".to_string(),
+            description: "来自 ~/.agent-assistant/memory/AGENTS.md 的公共 Agent 规则。".to_string(),
             enabled: true,
             source: "global".to_string(),
         });
@@ -1872,9 +1872,9 @@ mod tests {
     fn snapshot_discovers_project_canonical_trees() {
         let dir = TestDir::new("snapshot-projects");
         let opts = options(&dir);
-        fs::create_dir_all(opts.projects_root.join("example/.agentsync")).unwrap();
+        fs::create_dir_all(opts.projects_root.join("example/.agent-assistant")).unwrap();
         fs::write(
-            opts.projects_root.join("example/.agentsync/agentsync.toml"),
+            opts.projects_root.join("example/.agent-assistant/agent-assistant.toml"),
             "[agents]\ncodex = { enabled = true }\n",
         )
         .unwrap();
@@ -1888,9 +1888,9 @@ mod tests {
     fn project_mcp_is_exposed_as_a_candidate_but_not_global_mcp() {
         let dir = TestDir::new("snapshot-project-mcp-scope");
         let opts = options(&dir);
-        fs::create_dir_all(opts.projects_root.join("example/.agentsync/mcp")).unwrap();
+        fs::create_dir_all(opts.projects_root.join("example/.agent-assistant/mcp")).unwrap();
         fs::write(
-            opts.projects_root.join("example/.agentsync/mcp/local.toml"),
+            opts.projects_root.join("example/.agent-assistant/mcp/local.toml"),
             "[server]\nname = \"local\"\nrecipe = \"chrome-devtools\"\n",
         )
         .unwrap();

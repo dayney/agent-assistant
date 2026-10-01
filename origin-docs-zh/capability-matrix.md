@@ -2,7 +2,7 @@
 
 每个代理、每个组件的哪些内容有效、哪些内容有损以及哪些内容被推迟。这个
 是测试版的诚实期望页面。如果翻译有损或
-已跳过，agentsync 在[翻译报告](concepts.md#translation-report--coverage) 中的应用时如此表示；
+已跳过，agent-assistant 在[翻译报告](concepts.md#translation-report--coverage) 中的应用时如此表示；
 没有什么会悄然掉落。
 
 **图例**
@@ -22,14 +22,14 @@
 |---|---|---|
 | **Claude Code** | ✅ Adapter | MCP, memory, skills, subagents, commands, and hooks. Canonical LSP servers are skipped because Claude Code only reads LSP servers from plugin manifests, not `settings.json`; installed **plugins + marketplaces** are captured by `import` (read from `enabledPlugins` / `extraKnownMarketplaces`); on `apply`, each plugin's components project to Claude's native paths and the enablement keys themselves are deliberately left untouched (`PluginIngester` is read-only — see the [shared invariant](#plugin-importapply-the-shared-invariant) below). |
 | **OpenCode** | ✅ Adapter (some components projected/skipped) | MCP, memory, skills, subagents, commands. Hooks and LSP are skipped with a warning. No native plugin/marketplace concept, so nothing for plugin `import` to capture; it still *receives* plugin-projected components (skills, MCP, …) on `apply`. |
-| **Codex CLI** | ✅ Adapter (some components projected) | MCP, memory, skills, subagents, slash commands, and hooks. MCP servers and hooks both merge into the TOML `~/.codex/config.toml` (as `[mcp_servers.*]` / inline `[hooks.*]` tables — Codex's documented equivalent to a separate `hooks.json`), so config.toml is the adapter's single key-merge file and the user's other keys (`model`, `sandbox_mode`, `[plugins.*]`, …) are preserved; subagents project to Codex's TOML agent format and slash commands to global-only custom prompts (both ◐). Codex **has a native plugin system**[^codex-plugins] with enable-state in `~/.codex/config.toml` as `[plugins."<name>@<source>"] enabled = …`, so the adapter implements `PluginIngester`: `import codex:plugin` captures that enable-state. The render never re-emits those tables (same [invariant](#plugin-importapply-the-shared-invariant) as Claude). Codex records no marketplace *fetch source* in a documented config location, so each plugin's marketplace is resolved from agentsync's own registered marketplaces (`agentsync marketplace add <source>` first), warning + skipping any it can't — exactly how Claude's auto-available built-in marketplace is handled. |
+| **Codex CLI** | ✅ Adapter (some components projected) | MCP, memory, skills, subagents, slash commands, and hooks. MCP servers and hooks both merge into the TOML `~/.codex/config.toml` (as `[mcp_servers.*]` / inline `[hooks.*]` tables — Codex's documented equivalent to a separate `hooks.json`), so config.toml is the adapter's single key-merge file and the user's other keys (`model`, `sandbox_mode`, `[plugins.*]`, …) are preserved; subagents project to Codex's TOML agent format and slash commands to global-only custom prompts (both ◐). Codex **has a native plugin system**[^codex-plugins] with enable-state in `~/.codex/config.toml` as `[plugins."<name>@<source>"] enabled = …`, so the adapter implements `PluginIngester`: `import codex:plugin` captures that enable-state. The render never re-emits those tables (same [invariant](#plugin-importapply-the-shared-invariant) as Claude). Codex records no marketplace *fetch source* in a documented config location, so each plugin's marketplace is resolved from agent-assistant's own registered marketplaces (`agent-assistant marketplace add <source>` first), warning + skipping any it can't — exactly how Claude's auto-available built-in marketplace is handled. |
 | **Cursor** | ✅ Adapter (some components projected) | MCP, memory, skills, subagents, slash commands, and hooks. MCP lands in `.cursor/mcp.json` (the same `mcpServers` shape as Claude — full fidelity) and hooks in `.cursor/hooks.json` (Claude's lifecycle events remapped to Cursor's camelCase names; the required top-level `version` is asserted when missing, never overwriting a user-set value; events with no Cursor equivalent are dropped with a report). Memory projects to the repo-root `AGENTS.md` at **project scope only** — Cursor keeps user-level rules in app-local storage, so user-scope memory has no filesystem target (reported as a skip). Subagents project to `.cursor/agents/<name>.md` (Claude's `tools`/`color` have no Cursor field and drop); slash commands to `.cursor/commands/<name>.md` (plain markdown — frontmatter drops). Only LSP is unsupported (Cursor has no LSP concept). Cursor **has a native plugin system**[^cursor-plugins], but where it records local enable-state is undocumented, so the adapter implements **no `PluginIngester` yet** (plugin *discovery* on `import` is deferred); it still *receives* plugin-projected components (skills, MCP, …) on `apply` like any agent. |
-| **Gemini CLI** | ✅ Adapter (some components projected) | MCP, memory, subagents, slash commands, and hooks. MCP and hooks both merge into `.gemini/settings.json` (MCP `mcpServers` with Gemini's `url`/`httpUrl` transport split (Gemini expands `$VAR`/`${VAR}` in every settings.json string with no escape, so a resolved value containing `$` is written verbatim and flagged with a report); hooks under `hooks`, the same nested shape as Claude, with events remapped to Gemini's `BeforeTool`/`AfterTool`/… and unmapped ones dropped; consecutive handlers sharing an event+matcher render as one multi-handler group, an empty hook `type` is omitted rather than emitted as `"type":""`, and a matcher on an always-fire event is dropped with a report) — so settings.json is the adapter's single key-merge file and the user's other keys (`theme`, `model`, …) are preserved. Gemini reads settings.json as **JSONC**, so the merge is JSONC-tolerant (`merge-jsonc-keys`): a commented file's foreign keys are preserved, with comments stripped on the first agentsync write (documented in Known limits). On `import`, a hook event agentsync can't fully represent — a Gemini-only event (`BeforeModel`, …) or a handler with unmodeled fields (`timeout`, `name`, `sequential`) — is left uncaptured with a warning, so a later apply never owns an array it would lossily rewrite. Memory projects to `GEMINI.md` (`~/.gemini/GEMINI.md` at user scope, repo-root `GEMINI.md` at project scope — full fidelity). Slash commands become `.gemini/commands/<name>.toml` (`description` + `prompt`; `argument-hint`/`allowed-tools` drop; subdirectory namespaces like `git/commit.toml` → `/git:commit` round-trip native→native, though the flat canonical source can't carry the `/`-bearing name), subagents `.gemini/agents/<name>.md` (Claude's `tools` vocabulary differs from Gemini's, so it and `color` drop). **Skills** (Gemini uses extensions, not Agent Skills) and **LSP** have no Gemini concept and are skipped. Gemini has no native plugin enable-state agentsync models, so there is no `PluginIngester`; it still *receives* plugin-projected components on `apply`. |
-| **Continue** | ✅ Adapter (some components projected) | MCP, memory, and slash commands — projected as Continue "blocks" (one file per item under `.continue/`, so the adapter owns no shared key-merge file). MCP servers each become a `.continue/mcpServers/<id>.yaml` block (stdio command/args/env; remote `streamable-http`/`sse` + `url` with auth headers under `requestOptions.headers`; other `requestOptions` subkeys a native block carries — `timeout`, `verifySsl`, … — are preserved through import/apply via `Extra` passthrough — full fidelity). Memory projects to `.continue/rules/agentsync.md`, a frontmatter-less rule Continue always applies (so it behaves as persistent memory; byte-clean round-trip). Slash commands become `.continue/prompts/<name>.md` prompt blocks (`name` + `description` + `invokable`; `argument-hint`/`allowed-tools` drop). On `import`, only prompts with `invokable: true` are captured as slash commands (a plain prompt is left alone, with a warning — re-applying it would otherwise force it invokable). **Skills, hooks, and LSP** have no Continue concept, and Continue's "agents" are top-level assistants rather than per-file **subagents**, so all four are skipped with a report. No `PluginIngester` (Continue composes blocks from its Hub + local files); it still *receives* plugin-projected components on `apply`. |
-| **Windsurf** | ✅ Adapter (scope-asymmetric MCP) | MCP, memory, and slash commands. **MCP is global-only** (`~/.codeium/windsurf/mcp_config.json`, JSON `mcpServers`; stdio command/args/env, remote `serverUrl` + `headers` — a native `url` key ingests but re-renders as `serverUrl`), so it renders at **user scope** and is skipped (reported) at project scope. **Memory** renders at both scopes: project → `.windsurf/rules/agentsync.md` carrying the documented `trigger: always_on` activation frontmatter (workspace rules declare their trigger in frontmatter; ingest strips it, so the canonical body round-trips byte-clean); user → the single global rules file `~/.codeium/windsurf/memories/global_rules.md` (always-on, frontmatter-less, verbatim; Windsurf documents a 6,000-character limit it enforces itself). **Commands** render at both scopes as plain-markdown workflows invoked as `/<name>`: project `.windsurf/workflows/`, user `~/.codeium/windsurf/global_workflows/` (command frontmatter drops). Upstream now prefers `.devin/rules|workflows/` with `.windsurf/` as the supported fallback; agentsync targets `.windsurf/`, which every released version reads. **Skills, subagents, hooks, and LSP** have no Windsurf concept and are skipped. No `PluginIngester`; it still *receives* plugin-projected components on `apply`. |
-| **Roo Code** | ✅ Adapter (some components projected) | MCP, memory, and slash commands — clean filesystem `.roo/` paths (rulesync and ruler converged on these). **MCP → `.roo/mcp.json`** (project-level, `mcpServers` with explicit `type: streamable-http`/`sse` for remote + `url`/`headers`; merge-by-server-name preserves foreign servers). Roo's *global* MCP lives in VS Code globalStorage (OS/editor-specific), which agentsync intentionally does **not** target — so user-scope MCP is reported as a skip. **Memory → `.roo/rules/agentsync.md`** (plain-markdown always-applied rule) and **commands → `.roo/commands/<name>.md`** (markdown + frontmatter — Roo keeps **both** `description` *and* `argument-hint`; only `allowed-tools` drops), both at **user and project scope** (`~/.roo/` + `<repo>/.roo/`). **Skills, hooks, and LSP** have no Roo concept, and Roo's "custom modes" are not per-file **subagents**, so all four are skipped. No `PluginIngester`; it still *receives* plugin-projected components on `apply`. |
-| **Cline** | ✅ Adapter (scope-asymmetric) | MCP, memory, and slash commands. **MCP → `~/.cline/mcp.json`** at **user scope** — the Cline CLI's clean config (`mcpServers`, transport inferred: stdio command/args/env, remote `url` + `headers`). Cline has no project MCP file, and its VS Code-extension MCP lives in OS/editor-specific globalStorage no config-sync tool writes, so project-scope MCP is reported as a skip. **Memory → `.clinerules/agentsync.md`** (plain markdown — Cline concatenates `.clinerules/`) and **commands → `.clinerules/workflows/<name>.md`** (plain markdown workflows invoked as `/<name>.md`; command frontmatter drops), both at **project scope** (Cline's global rules and workflows live in `~/Documents/Cline/`, a non-XDG app path agentsync deliberately does not target). **Skills, subagents, hooks, and LSP** have no Cline concept and are skipped. No `PluginIngester`; it still *receives* plugin-projected components on `apply`. |
-| **Breadth tier (22 agents)** | ✅ Generic adapter (memory + MCP + skills) | A long tail of agents supported by one data-driven [generic adapter](#breadth-tier) — **memory** (rules file) for all, **MCP** where the agent reads a JSON server-map agentsync can express (15 of 22), and **Agent Skills** where the agent natively scans a `SKILL.md` directory (18 of 22). Each is a *verified* spec, not a hand-written package; see the [Breadth tier](#breadth-tier) table for per-agent coverage. They flow through the normal apply/import pipeline (drift, secrets, capture), unlike a one-way rules dump. |
+| **Gemini CLI** | ✅ Adapter (some components projected) | MCP, memory, subagents, slash commands, and hooks. MCP and hooks both merge into `.gemini/settings.json` (MCP `mcpServers` with Gemini's `url`/`httpUrl` transport split (Gemini expands `$VAR`/`${VAR}` in every settings.json string with no escape, so a resolved value containing `$` is written verbatim and flagged with a report); hooks under `hooks`, the same nested shape as Claude, with events remapped to Gemini's `BeforeTool`/`AfterTool`/… and unmapped ones dropped; consecutive handlers sharing an event+matcher render as one multi-handler group, an empty hook `type` is omitted rather than emitted as `"type":""`, and a matcher on an always-fire event is dropped with a report) — so settings.json is the adapter's single key-merge file and the user's other keys (`theme`, `model`, …) are preserved. Gemini reads settings.json as **JSONC**, so the merge is JSONC-tolerant (`merge-jsonc-keys`): a commented file's foreign keys are preserved, with comments stripped on the first agent-assistant write (documented in Known limits). On `import`, a hook event agent-assistant can't fully represent — a Gemini-only event (`BeforeModel`, …) or a handler with unmodeled fields (`timeout`, `name`, `sequential`) — is left uncaptured with a warning, so a later apply never owns an array it would lossily rewrite. Memory projects to `GEMINI.md` (`~/.gemini/GEMINI.md` at user scope, repo-root `GEMINI.md` at project scope — full fidelity). Slash commands become `.gemini/commands/<name>.toml` (`description` + `prompt`; `argument-hint`/`allowed-tools` drop; subdirectory namespaces like `git/commit.toml` → `/git:commit` round-trip native→native, though the flat canonical source can't carry the `/`-bearing name), subagents `.gemini/agents/<name>.md` (Claude's `tools` vocabulary differs from Gemini's, so it and `color` drop). **Skills** (Gemini uses extensions, not Agent Skills) and **LSP** have no Gemini concept and are skipped. Gemini has no native plugin enable-state agent-assistant models, so there is no `PluginIngester`; it still *receives* plugin-projected components on `apply`. |
+| **Continue** | ✅ Adapter (some components projected) | MCP, memory, and slash commands — projected as Continue "blocks" (one file per item under `.continue/`, so the adapter owns no shared key-merge file). MCP servers each become a `.continue/mcpServers/<id>.yaml` block (stdio command/args/env; remote `streamable-http`/`sse` + `url` with auth headers under `requestOptions.headers`; other `requestOptions` subkeys a native block carries — `timeout`, `verifySsl`, … — are preserved through import/apply via `Extra` passthrough — full fidelity). Memory projects to `.continue/rules/agent-assistant.md`, a frontmatter-less rule Continue always applies (so it behaves as persistent memory; byte-clean round-trip). Slash commands become `.continue/prompts/<name>.md` prompt blocks (`name` + `description` + `invokable`; `argument-hint`/`allowed-tools` drop). On `import`, only prompts with `invokable: true` are captured as slash commands (a plain prompt is left alone, with a warning — re-applying it would otherwise force it invokable). **Skills, hooks, and LSP** have no Continue concept, and Continue's "agents" are top-level assistants rather than per-file **subagents**, so all four are skipped with a report. No `PluginIngester` (Continue composes blocks from its Hub + local files); it still *receives* plugin-projected components on `apply`. |
+| **Windsurf** | ✅ Adapter (scope-asymmetric MCP) | MCP, memory, and slash commands. **MCP is global-only** (`~/.codeium/windsurf/mcp_config.json`, JSON `mcpServers`; stdio command/args/env, remote `serverUrl` + `headers` — a native `url` key ingests but re-renders as `serverUrl`), so it renders at **user scope** and is skipped (reported) at project scope. **Memory** renders at both scopes: project → `.windsurf/rules/agent-assistant.md` carrying the documented `trigger: always_on` activation frontmatter (workspace rules declare their trigger in frontmatter; ingest strips it, so the canonical body round-trips byte-clean); user → the single global rules file `~/.codeium/windsurf/memories/global_rules.md` (always-on, frontmatter-less, verbatim; Windsurf documents a 6,000-character limit it enforces itself). **Commands** render at both scopes as plain-markdown workflows invoked as `/<name>`: project `.windsurf/workflows/`, user `~/.codeium/windsurf/global_workflows/` (command frontmatter drops). Upstream now prefers `.devin/rules|workflows/` with `.windsurf/` as the supported fallback; agent-assistant targets `.windsurf/`, which every released version reads. **Skills, subagents, hooks, and LSP** have no Windsurf concept and are skipped. No `PluginIngester`; it still *receives* plugin-projected components on `apply`. |
+| **Roo Code** | ✅ Adapter (some components projected) | MCP, memory, and slash commands — clean filesystem `.roo/` paths (rulesync and ruler converged on these). **MCP → `.roo/mcp.json`** (project-level, `mcpServers` with explicit `type: streamable-http`/`sse` for remote + `url`/`headers`; merge-by-server-name preserves foreign servers). Roo's *global* MCP lives in VS Code globalStorage (OS/editor-specific), which agent-assistant intentionally does **not** target — so user-scope MCP is reported as a skip. **Memory → `.roo/rules/agent-assistant.md`** (plain-markdown always-applied rule) and **commands → `.roo/commands/<name>.md`** (markdown + frontmatter — Roo keeps **both** `description` *and* `argument-hint`; only `allowed-tools` drops), both at **user and project scope** (`~/.roo/` + `<repo>/.roo/`). **Skills, hooks, and LSP** have no Roo concept, and Roo's "custom modes" are not per-file **subagents**, so all four are skipped. No `PluginIngester`; it still *receives* plugin-projected components on `apply`. |
+| **Cline** | ✅ Adapter (scope-asymmetric) | MCP, memory, and slash commands. **MCP → `~/.cline/mcp.json`** at **user scope** — the Cline CLI's clean config (`mcpServers`, transport inferred: stdio command/args/env, remote `url` + `headers`). Cline has no project MCP file, and its VS Code-extension MCP lives in OS/editor-specific globalStorage no config-sync tool writes, so project-scope MCP is reported as a skip. **Memory → `.clinerules/agent-assistant.md`** (plain markdown — Cline concatenates `.clinerules/`) and **commands → `.clinerules/workflows/<name>.md`** (plain markdown workflows invoked as `/<name>.md`; command frontmatter drops), both at **project scope** (Cline's global rules and workflows live in `~/Documents/Cline/`, a non-XDG app path agent-assistant deliberately does not target). **Skills, subagents, hooks, and LSP** have no Cline concept and are skipped. No `PluginIngester`; it still *receives* plugin-projected components on `apply`. |
+| **Breadth tier (22 agents)** | ✅ Generic adapter (memory + MCP + skills) | A long tail of agents supported by one data-driven [generic adapter](#breadth-tier) — **memory** (rules file) for all, **MCP** where the agent reads a JSON server-map agent-assistant can express (15 of 22), and **Agent Skills** where the agent natively scans a `SKILL.md` directory (18 of 22). Each is a *verified* spec, not a hand-written package; see the [Breadth tier](#breadth-tier) table for per-agent coverage. They flow through the normal apply/import pipeline (drift, secrets, capture), unlike a one-way rules dump. |
 
 ## 插件导入/应用：共享不变量
 
@@ -39,7 +39,7 @@
 > 从不写回。应用扇出插件的_组件_，而不是
 > 插件本身。**
 
-agentsync 的 `Adapter` 接口有一个 `Render` （规范→本机组件）
+agent-assistant 的 `Adapter` 接口有一个 `Render` （规范→本机组件）
 并且可选的 `PluginIngester` 扩展是只读的 (`IngestPlugins` —
 本机插件启用状态 → 规范）。没有 `RenderPlugins`。每个
 适配器以相同的方式处理不对称性：
@@ -59,10 +59,10 @@ agentsync 的 `Adapter` 接口有一个 `Render` （规范→本机组件）
 一旦插件的组件在本机路径中实现（`~/.claude/skills/<name>/`，
 `mcpServers` 在代理的配置中，`~/.codex/AGENTS.md`，...)，消费者
 代理通过与手动编写相同的代码路径读取它们
-组件。插件归属纯粹是agentsync的内部记账。的
+组件。插件归属纯粹是agent-assistant的内部记账。的
 故意省略回写：这会与代理自己的人发生冲突
 `/plugin disable` UI（每次应用时都会出现乒乓球），模糊之间的所有权
-agentsync 和代理的插件管理器，并与代理的插件管理器一起双重安装
+agent-assistant 和代理的插件管理器，并与代理的插件管理器一起双重安装
 自己的每个插件安装目录。参见
 [architecture.md § PluginIngester（只读）](architecture.md#pluginingester-read-only)。
 
@@ -70,7 +70,7 @@ agentsync 和代理的插件管理器，并与代理的插件管理器一起双�
 由他们的插件命名**：`feature-dev`的`code-reviewer`着陆为
 `~/.claude/agents/feature-dev-code-reviewer.md`。没有它，两个插件就会发布
 一个组件名称将在一个路径上呈现两个文件。组件你
-`~/.agentsync/` 中的手工作者从未被重命名。 MCP 和 LSP 服务器保持其
+`~/.agent-assistant/` 中的手工作者从未被重命名。 MCP 和 LSP 服务器保持其
 ids — 拒绝跨源的相同 id 差异，而不是分开重命名，
 因为它可能是无声端点劫持。参见
 [architecture.md § 插件组件命名空间](architecture.md#plugin-component-namespacing)。
@@ -91,18 +91,18 @@ ids — 拒绝跨源的相同 id 差异，而不是分开重命名，
 | **挂钩** | ◐ 设置中的 JSON（命令挂钩；报告的其他处理程序类型/字段）| ✗ 跳过（JS/TS 插件）| ◐ `config.toml` `[hooks.*]` | ◐ `.cursor/hooks.json` | ◐ `settings.json` `hooks` | ✗ 无钩概念| ✗ 无钩概念| ✗ 无钩概念| ✗ 无钩概念|
 | **LSP服务器** | ✗ 跳过（Claude 仅从插件清单加载 LSP）| ✗ 跳过（推迟）| ✗ 无LSP概念| ✗ 无 LSP 配置 | ✗ 无LSP概念| ✗ 无LSP概念| ✗ 无LSP概念| ✗ 无LSP概念| ✗ 无LSP概念|
 
-> ◐/✗ 单元是*功能*，而不是错误：agentsync 拒绝发明
+> ◐/✗ 单元是*功能*，而不是错误：agent-assistant 拒绝发明
 > 可能会误导您的翻译。每个◐和✗都打印在应用中
-> 报告并可通过 `agentsync plugin explain <plugin> --json` 进行查询。
+> 报告并可通过 `agent-assistant plugin explain <plugin> --json` 进行查询。
 
 ## 广度层
 
 上面的九个适配器是**深层、特定于代理的**包。除了他们之外，
-agentsync 通过单个 **数据驱动的通用模型覆盖长尾代理
+agent-assistant 通过单个 **数据驱动的通用模型覆盖长尾代理
 适配器** (`internal/adapter/generic`)：每个代理都是一个*已验证的规范* — 中的一行
 一个表格——而不是一个手写的包。故意通用层
 项目**内存**（代理的规则/指令文件），代理所在的**MCP**
-agentsync 可以读取一个 JSON server-map 来表达，以及 **Agent Skills** 所在的代理
+agent-assistant 可以读取一个 JSON server-map 来表达，以及 **Agent Skills** 所在的代理
 本机扫描 `SKILL.md` 目录；所有其他组件都被报告为跳过。
 广度代理与深度代理运行相同的应用/导入管道，因此它们
 获得漂移检测、秘密解决和捕获——而不是单向规则转储。
@@ -110,7 +110,7 @@ agentsync 可以读取一个 JSON server-map 来表达，以及 **Agent Skills**
 **MCP 覆盖范围（22 中的 15）。** MCP 合并是 **JSONC 容忍** (hujson)，因此
 注释的设置文件（Zed、Copilot 的 `.vscode/mcp.json`、Amp）被解析并且其
 外键和值被保留而不是被破坏。评论本身
-不保留：文件在第一个 agentsync 上以纯 JSON 形式重新发送
+不保留：文件在第一个 agent-assistant 上以纯 JSON 形式重新发送
 写入，密钥重新排序（原始文件已备份） - 对于 **Zed** 该文件是
 用户的整个编辑器 `settings.json`，因此预计会重新格式化（请参阅已知
 限制）。每个代理方言旋钮盖
@@ -225,7 +225,7 @@ plugin: atlassian@anthropic
 上面每个投影的 (◐) 单元格都是经过深思熟虑、报告的翻译。这是什么
 不会延续下去。
 
-请注意，**MCP/LSP 捕获不是场有损**：本机服务器字段 agentsync
+请注意，**MCP/LSP 捕获不是场有损**：本机服务器字段 agent-assistant
 不建模（例如 `timeout`、`disabled`、`cwd`）通过
 导入/协调时直通 `[server.extra]` 表并在应用时重新渲染，
 而不是掉落。 （`Extra` 仅逐字记录 - `${secret:…}` 写着
@@ -233,11 +233,11 @@ plugin: atlassian@anthropic
 
 **克劳德**
 
-- **Hook** — agentsync 仅适用于 `command` 挂钩 (`matcher` + `command`)，其中
+- **Hook** — agent-assistant 仅适用于 `command` 挂钩 (`matcher` + `command`)，其中
   往返无损。使用非 `command` 处理程序类型的 Claude 钩子，或者
-  带有agentsync不建模的字段（例如`timeout`），是**报告的，而不是
+  带有agent-assistant不建模的字段（例如`timeout`），是**报告的，而不是
   默默地丢弃**：在渲染非命令处理程序时表面为 Skip 并且是
-  从未发出（因此agentsync的拥有数组写入不能破坏本机处理程序），
+  从未发出（因此agent-assistant的拥有数组写入不能破坏本机处理程序），
   并且在摄取时，整个事件不会被捕获并带有警告。如果代理同步
   *以前*捕获了该事件（当时很干净，此后本地丰富），
   `import` 还废弃了现已过时的规范 `hooks/<event>.toml` — 因此
@@ -250,7 +250,7 @@ plugin: atlassian@anthropic
 
 **开放代码**
 
-- **Subagent** — OpenCode 支持的 frontmatter 键 agentsync 不建模
+- **Subagent** — OpenCode 支持的 frontmatter 键 agent-assistant 不建模
   显式 (`temperature`、`top_p`、`permission`、`disable`、`prompt`、`steps`)
   逐字逐句地传递；代理 `mode` (`primary`/`all`/`subagent`) 是
   在 `import`/`reconcile` → `apply` 往返过程中保留（原生
@@ -259,12 +259,12 @@ plugin: atlassian@anthropic
   OpenCode 主页 — `tools`（其允许列表没有清晰地映射到 OpenCode 的
   `permission` 模型）和 `color` — 会因报告的 Skip 而被丢弃，从不
   默默地。
-- **斜杠命令** — OpenCode 支持的命令键 agentsync 不建模
+- **斜杠命令** — OpenCode 支持的命令键 agent-assistant 不建模
   (`agent`, `subtask`) 逐字传递；克劳德的 `argument-hint` 没有
   OpenCode 字段并被丢弃并报告跳过（没有命令级
   `allowed-tools`；范围是每个代理）。没有前置键被删除
   默默地——每个人要么被渲染，要么以 Skip 的形式出现。
-- **摄取所有权** — `import` 仅捕获 agentsync 拥有的代理/命令
+- **摄取所有权** — `import` 仅捕获 agent-assistant 拥有的代理/命令
   从共享的 `agents/`/`commands/` 目录（所有权是从 apply 读取的）
   状态）；用户手工编写的文件保持不变，并且
   从未被拉入规范源。
@@ -281,7 +281,7 @@ plugin: atlassian@anthropic
   命名两者时出错，而不是默默地合并。没有每个代理 `tools`
   允许列表（工具范围只能通过 `[mcp_servers]` / 技能切换来表达），
   因此 `tools` （和 `color`） 会随着报告的跳过而被删除。仅 Codex 代理密钥
-  agentsync 没有 (`model_reasoning_effort`, `sandbox_mode`,
+  agent-assistant 没有 (`model_reasoning_effort`, `sandbox_mode`,
   `nickname_candidates`, …) 根本不被发射。
 - **斜线命令** — 映射到 Codex *自定义提示* (`~/.codex/prompts/*.md`)，
   确实保留了 `description` + `argument-hint`，但它们是全局的，所以
@@ -289,17 +289,17 @@ plugin: atlassian@anthropic
   在子目录中命名，并且该功能已被弃用，以支持技能。
 - **Hook** — Codex 将 Claude 的声明性钩子架构镜像为内联 `[hooks.*]`
   `~/.codex/config.toml` 中的表（Codex 从 `hooks.json` 读取钩子
-  或内联 `[hooks]` 表； agentsync 使用 config.toml 形式，因此适配器
+  或内联 `[hooks]` 表； agent-assistant 使用 config.toml 形式，因此适配器
   有一个键合并文件），但识别一组固定的生命周期事件
   （SessionStart、SubagentStart、PreToolUse、PermissionRequest、PostToolUse、
   Pre/PostCompact、UserPromptSubmit、SubagentStop、Stop）；克劳德户外活动
   该集合（例如 `SessionEnd`、`Notification`）没有目标并丢弃。摄取
   与其他钩子适配器具有相同的防护和警告姿势 - 一个事件
-  其表包含agentsync不建模的字段被整个拒绝，从不
+  其表包含agent-assistant不建模的字段被整个拒绝，从不
   有损地捕获 — 并且适配器实现了 `HookIngestGuard`，因此
   本地丰富的事件触发导入的陈旧钩子退休。一
   故意分歧：非`command`处理程序*类型*被**不**拒绝 -
-  Codex 在运行时解析并跳过未知类型，agentsync 重新渲染
+  Codex 在运行时解析并跳过未知类型，agent-assistant 重新渲染
   逐字输入（据报告减少了跳过），因此它可以无损地往返。
 
 **光标**
@@ -318,9 +318,9 @@ plugin: atlassian@anthropic
   (`PreToolUse`→`preToolUse`, `UserPromptSubmit`→`beforeSubmitPrompt`, …) 以及任何
   没有 Cursor 等效项（例如 `Notification`、`PostCompact`）会被删除
   报告。如果缺少并且用户设置，则所需的顶级 `version` 被断言
-  值被保留。 agentsync 仅对 Cursor 的 `command` 挂钩建模，并且仅对
+  值被保留。 agent-assistant 仅对 Cursor 的 `command` 挂钩建模，并且仅对
   `command`/`matcher`/`type` 输入字段；在 `import` 上，游标本机事件
-  agentsync 无法渲染 (`afterFileEdit`, `beforeShellExecution`, …) — 或
+  agent-assistant 无法渲染 (`afterFileEdit`, `beforeShellExecution`, …) — 或
   包含无法完全表示的条目的事件（`prompt` 类型的钩子，或
   像 `timeout`/`failClosed`) 这样的字段 - 未被捕获并带有警告。并且
   因为 Cursor 实现了 `HookIngestGuard`，这是一个在
@@ -397,11 +397,11 @@ plugin: atlassian@anthropic
   (`~/.codeium/windsurf/mcp_config.json`)：MCP 仅在 **用户范围** 渲染
   （在项目范围内跳过+报告）。内存和命令在**两者**处呈现
   范围（项目 `.windsurf/` 树；用户 `~/.codeium/windsurf/`）。
-- **内存** — 在项目范围内，`.windsurf/rules/agentsync.md` 与
+- **内存** — 在项目范围内，`.windsurf/rules/agent-assistant.md` 与
   记录了 `trigger: always_on` 激活 frontmatter （工作区规则声明
   它们在 frontmatter 中触发——无 frontmatter 规则的激活是
   未定义）；摄取条**任何**前导 `trigger:` frontmatter 栅栏，以便
-  重新应用绝不重复该规则。确切的agentsync `always_on`块
+  重新应用绝不重复该规则。确切的agent-assistant `always_on`块
   往返字节干净；手工更改的非 `always_on` 触发器被剥离
   *和*警告（它的激活模式没有规范的家，所以它没有被捕获）。
   在用户范围内，单个全局规则文件
@@ -410,7 +410,7 @@ plugin: atlassian@anthropic
   （首次应用时会备份预先存在的手写副本）和 Windsurf
   强制执行其记录的 6,000 个字符限制。 **工作区**规则
   (`.windsurf/rules/`) 有一个单独的、更大的记录限制 -
-  **每个文件 12,000 个字符** — agentsync 也将其留给 Windsurf：它
+  **每个文件 12,000 个字符** — agent-assistant 也将其留给 Windsurf：它
   逐字写入规则主体，既不截断也不标记它。
 - **斜线命令** - Windsurf 工作流程是简单的降价调用，如 `/<name>`
   （项目 `.windsurf/workflows/*.md`，用户
@@ -427,7 +427,7 @@ plugin: atlassian@anthropic
 **Roo代码**
 
 - **MCP 范围** — `.roo/mcp.json` 是项目级别； Roo 的“全球”MCP 位于 VS
-  代码 globalStorage （特定于操作系统/编辑器），agentsync 不针对该代码，因此
+  代码 globalStorage （特定于操作系统/编辑器），agent-assistant 不针对该代码，因此
   用户范围 MCP 被报告为跳过。 （rulesync 和 Ruler 进行相同的调用。）
 - **MCP 远程/传输标准化** — Roo 记录远程服务器的
   显式 `type` 中的传输（HTTP 为 `streamable-http`，SSE 为 `sse`），因此
@@ -450,16 +450,16 @@ plugin: atlassian@anthropic
   操作系统/编辑器特定的 globalStorage 没有工具写入），但它的 CLI 读取干净
   `~/.cline/mcp.json`，因此 MCP 在 **用户范围** 渲染（跳过 + 报告于
   项目范围）。内存+命令在**项目范围**渲染（`.clinerules/`）；
-  Cline 的全局规则位于 `~/Documents/Cline/` 中，这是一个非 XDG 应用程序路径 agentsync
+  Cline 的全局规则位于 `~/Documents/Cline/` 中，这是一个非 XDG 应用程序路径 agent-assistant
   不定位，因此用户范围的内存/命令被跳过+报告。
-- **内存** — 一个简单的 `.clinerules/agentsync.md` 规则（Cline 连接
+- **内存** — 一个简单的 `.clinerules/agent-assistant.md` 规则（Cline 连接
   `.clinerules/` markdown)，字节干净的往返。
 - **斜线命令** — Cline 工作流程 (`.clinerules/workflows/*.md`) 很简单
   markdown 被调用为 `/<name>`，因此命令 frontmatter 会被删除——只有正文
   幸存下来。每个渲染的工作流程都带有一个领先的可逆所有权标记
-  （惰性 HTML 注释），因此 `import`/`reconcile` 仅捕获 agentsync 拥有的
+  （惰性 HTML 注释），因此 `import`/`reconcile` 仅捕获 agent-assistant 拥有的
   工作流程，并在该目录中保留人工编写的工作流程 -
-  相同的所有权范围内存从其固定的 `agentsync.md` 文件名中获取。
+  相同的所有权范围内存从其固定的 `agent-assistant.md` 文件名中获取。
 - **MCP 远程/传输标准化** — Cline 从中推断出传输
   键存在（没有 `type` 字段）：stdio 保留 command/args/env，a
   远程服务器使用 `url` + `headers`。由于没有记录传输，因此
@@ -471,7 +471,7 @@ plugin: atlassian@anthropic
 - **Hooks** — OpenCode hooks 是订阅事件的 JS/TS 插件，而不是
   像 Claude 那样的声明性 shell 命令。没有机械翻译；
   如果您需要 OpenCode 上的钩子，请手动编写一个小插件。
-- **LSP** — OpenCode 确实有本机 `lsp` 配置，但 agentsync 延迟
+- **LSP** — OpenCode 确实有本机 `lsp` 配置，但 agent-assistant 延迟
   将 Claude 之外的 LSP 服务器计划到更高版本；今天你会看到
   `lsp server X skipped` 有关非克劳德特工的报告。
 
@@ -499,7 +499,7 @@ OpenCode 的本机 MCP 架构与规范模型不同，因此适配器
 - **光标 MCP** — `.cursor/mcp.json` `mcpServers`。 stdio 服务器与 Claude 的相匹配
   形状（`type`/`command`/`args`/`env`，直至`${env:…}`引用）；一个遥控器
   服务器遵循 Cursor 记录的远程模式 — `url` + `headers` 且 **no
-  `type` key** — 因此，agentsync 不会在远程服务器上写入 `type`，并且
+  `type` key** — 因此，agent-assistant 不会在远程服务器上写入 `type`，并且
   远程服务器的传输标签在捕获时标准化（光标推断
   来自 `url` 的“远程”； `url`/`headers` 仍然是往返）。摄取停留
   读取时允许 `type` 键。 （开放上游问题**164**：是否真实
@@ -523,11 +523,11 @@ OpenCode 的本机 MCP 架构与规范模型不同，因此适配器
   非默认的 `version`/`schema` 被保留（通过保留的 `Extra` 键）
   而不是重新生成为 `0.0.1`/`v1` 默认值。一个规范服务器同时承载
   `command` 和没有显式 `type` 的 `url` 是不明确的（Continue 块是
-  single-transport）：agentsync 将其呈现为 stdio（命令获胜）并报告
+  single-transport）：agent-assistant 将其呈现为 stdio（命令获胜）并报告
   通过简化的 `Skip` 删除 `url`，而不是默默地删除它；一个
   还带有 `url` 的显式类型 `stdio` 服务器会丢弃未使用的
   `url` 具有相同的报告。
-- **继续记忆** — 身体着陆为 `.continue/rules/agentsync.md`，a
+- **继续记忆** — 身体着陆为 `.continue/rules/agent-assistant.md`，a
   Frontmatter-less 规则Continue 始终适用（字节干净的往返）。
 - **风帆MCP** — `~/.codeium/windsurf/mcp_config.json` `mcpServers`：stdio
   命令/args/env；远程 `serverUrl` + `headers` （本机 `url` 键也
@@ -535,7 +535,7 @@ OpenCode 的本机 MCP 架构与规范模型不同，因此适配器
 - **Roo MCP** — `.roo/mcp.json` `mcpServers`：stdio 命令/args/env；远程
   显式 `type: streamable-http`/`sse` + `url` + `headers` （按服务器名称合并
   保留用户自己的服务器）。
-- **Roo 记忆** — 身体以 `.roo/rules/agentsync.md` 的形式着陆，这是一条简单的 Roo 规则
+- **Roo 记忆** — 身体以 `.roo/rules/agent-assistant.md` 的形式着陆，这是一条简单的 Roo 规则
   在用户或项目范围内递归应用（字节干净的往返）。
 - **Cline MCP** — Cline CLI 的 `~/.cline/mcp.json` `mcpServers`：stdio
   命令/args/env；远程 `url` + `headers` （传输推断，无 `type` 键）。
@@ -545,7 +545,7 @@ OpenCode 的本机 MCP 架构与规范模型不同，因此适配器
   根据[特工技能](https://agentskills.io)规范：`SKILL.md`（姓名+
   描述）**加上任何捆绑的 `scripts/`/`references/`/`assets/` 和嵌套
   文件**，全部逐字携带（包含二进制文件，保留可执行位）
-  应用、导入和协调——agentsync 对于除
+  应用、导入和协调——agent-assistant 对于除
   目录本身。从源回收中删除一项技能（或一个捆绑文件）
   它来自下一个 `apply` 上的每个目的地（首先备份的漂移文件；
   空目录已修剪）。 Codex 将它们安装在 `~/.agents/skills/` 下（由
@@ -562,7 +562,7 @@ OpenCode 的本机 MCP 架构与规范模型不同，因此适配器
 - MCP 服务器或插件条目上的 `agents = ["claude", "opencode"]` → 扇出
   只针对那些代理。
 - 插件条目上的 `native_agents = ["claude"]` → 这些代理安装
-  插件通过他们自己的插件管理器，所以agentsync不会投影它的
+  插件通过他们自己的插件管理器，所以agent-assistant不会投影它的
   那里的组件。没有它，你将获得每项技能中的两项：子代理和命令
   每个钩子都会触发两次，因为 `apply` 永远不会禁用内部插件
   另一个工具的插件管理器。 `import` 提议为您录制此内容。
@@ -583,9 +583,9 @@ OpenCode 的本机 MCP 架构与规范模型不同，因此适配器
   `~/.codex/config.toml` 在回写/导入往返过程中不会保留；
   JSONC 文件以纯 JSON 形式重新发送（保留外键、注释
   已删除，原件已备份）。
-- **拥有的密钥手动编辑** — 如果您在共享中手动编辑 agentsync 拥有的密钥
-  文件，下一个 `apply` 会在没有备份的情况下覆盖它（agentsync 认为它是它的
-  自己的）。首先运行 `agentsync reconcile` 以捕获编辑。
+- **拥有的密钥手动编辑** — 如果您在共享中手动编辑 agent-assistant 拥有的密钥
+  文件，下一个 `apply` 会在没有备份的情况下覆盖它（agent-assistant 认为它是它的
+  自己的）。首先运行 `agent-assistant reconcile` 以捕获编辑。
 - **不安全来源** — `http://` 和 `git://` 插件/市场来源是
   默认拒绝（MITM 保护）；覆盖与
   `AGENTSYNC_ALLOW_INSECURE_URLS=1`。
@@ -610,7 +610,7 @@ OpenCode 的本机 MCP 架构与规范模型不同，因此适配器
     插件捆绑规则、技能 (`SKILL.md`)、代理、命令、挂钩和 MCP
     服务器；清单是 `.cursor-plugin/plugin.json` 和多插件存储库
     使用 `.cursor-plugin/marketplace.json` — 与 Claude 几乎相同
-    `.claude-plugin/*`，因此agentsync的投影层很大程度上进行了传输。不
+    `.claude-plugin/*`，因此agent-assistant的投影层很大程度上进行了传输。不
     尚未记录：光标记录了哪些插件已安装/启用
     本地（`enabledPlugins`-相当于`PluginIngester`）；
     鉴于 Cursor 将用户规则保留在应用程序本地存储中，这可能不是一个简单的

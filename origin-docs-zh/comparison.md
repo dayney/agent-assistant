@@ -1,9 +1,9 @@
-# agentsync 的比较方式
+# agent-assistant 的比较方式
 
-agentsync 在 AI 编码代理配置领域中的地位 — 它是什么
+agent-assistant 在 AI 编码代理配置领域中的地位 — 它是什么
 与该领域的其他人分享，以及少数真正属于自己的东西。
 
-这是诚实定位页面。 agentsync **不是**唯一的工具
+这是诚实定位页面。 agent-assistant **不是**唯一的工具
 将一个配置渲染到多个代理中；那个球场很拥挤。难得的是
 *组合*它提供：一个单二进制 Go CLI，**双向**（本机
 编辑被捕获回来，而不仅仅是向外生成）**并且**带有
@@ -29,19 +29,19 @@ agentsync 在 AI 编码代理配置领域中的地位 — 它是什么
 4. **秘密**——它会解决并保护秘密，还是把它们留给你？
 
 几乎每个人都会做#1，并且至少做一部分#3。 **#2和#4是该字段所在的位置
-稀疏**，也是agentsync 集中的地方。
+稀疏**，也是agent-assistant 集中的地方。
 
 ## 比较矩阵
 
 图例： ✅ 完整 · ◐ 部分/实验 · ❌ 无。组件缩写
 **记忆**理论·**技能**毛病·**MCP**·**子**代理·**Cmd**·**钩子**。对于
-agentsync 的每个代理的准确保真度（本机、预计、跳过），请参阅
+agent-assistant 的每个代理的准确保真度（本机、预计、跳过），请参阅
 [能力矩阵](capability-matrix.md) — 下面的 ✅ 是一个总结，而不是一个
 保真度主张。
 
 |工具|郎 |代理|内存 | SK | MCP|子|命令 |挂钩|双向/漂移|秘密 |
 |---|---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|---|---|
-| ⭐️ **agentsync** ⭐️ *（此工具）* | **去** | **31**[^宽度] | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ **三态分类器 + `reconcile`/`import` 捕获** | ✅ **年龄库，`${secret:}`/`${env:}`，重新引用 + 泄漏保障** |
+| ⭐️ **agent-assistant** ⭐️ *（此工具）* | **去** | **31**[^宽度] | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ **三态分类器 + `reconcile`/`import` 捕获** | ✅ **年龄库，`${secret:}`/`${env:}`，重新引用 + 泄漏保障** |
 | [代理网格](https://github.com/sampleXbro/agentsmesh) | TS/Py | 30+ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ `generate`/`import`/`check`（CI 中的锁定文件漂移）| ❌（以您的商店为准）|
 | [规则同步](https://github.com/dyoshikawa/rulesync) | TS | 25+ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ `generate` + `import`（一次性摄取，无状态模型）| ❌ |
 | [加尔](https://github.com/getgaal/gaal) | **去** | 17-20 | 17-20 ◐ 文件 | ✅ | ✅ | ❌ | ◐ 文件 | ✅ | ❌ 单向（`--prune`、`init --import-all` 引导）| ❌ |
@@ -56,7 +56,7 @@ agentsync 的每个代理的准确保真度（本机、预计、跳过），请�
 
 Error 500 (Server Error)!!1500.That’s an error.There was an error. Please try again later.That’s all we know.
 
-- **完全双向/多组件同步**（agentsync 的真正对等体）：
+- **完全双向/多组件同步**（agent-assistant 的真正对等体）：
   **agentsmesh** （最接近架构 - 一个规范的目录
   `generate`/`import`/`check`，框架为“`package.json` 生成
   `package-lock.json`”；TypeScript，无秘密库），**rulesync**（最
@@ -74,7 +74,7 @@ Error 500 (Server Error)!!1500.That’s an error.There was an error. Please try 
 - **技能/命令工具** — `vercel-labs/skills`、`skillshare`、`skillkit`、
   和朋友。狭窄但人流量大；与原生越来越多余
   跨工具技能加载。
-- **仅限 MCP 的管理器** — **mcpuup** （Go，涵盖了大部分 agentsync
+- **仅限 MCP 的管理器** — **mcpuup** （Go，涵盖了大部分 agent-assistant
   Claude Code + OpenCode + Codex + Cursor + Gemini + Continue 设置，但仅限 MCP），
   [vek-sync](https://github.com/Vektor-Memory/vek-sync)（AES 加密的 MCP 保管库
   与 `export`/`diff`/`sync`)、[mcpm](https://github.com/pathintegral-institute/mcpm.sh)。
@@ -85,7 +85,7 @@ Error 500 (Server Error)!!1500.That’s an error.There was an error. Please try 
 
 [AGENTS.md](https://agents.md/) (~22k★，现在在 Linux 下托管
 Foundation 的 Agentic AI Foundation）**不是竞争对手 - 它是底层**。
-agentsync 为 Codex/OpenCode 渲染内存，就像本文中的其他人一样
+agent-assistant 为 Codex/OpenCode 渲染内存，就像本文中的其他人一样
 列表。这些工具存在的原因是 Claude Code 的 `CLAUDE.md`，
 技能、挂钩和子代理位于 AGENTS.md 之外，因此单个 Markdown
 标准并不能解决扇出问题。
@@ -110,7 +110,7 @@ agentsync 为 Codex/OpenCode 渲染内存，就像本文中的其他人一样
 [AGENTS.md](https://agents.md/)。
 
 [^breadth]：以与该字段的其他大数字相同的方式进行计数 - 每个
-    读取配置文件的代理。在 agentsync 中，**9 是深度适配器**
+    读取配置文件的代理。在 agent-assistant 中，**9 是深度适配器**
     （多组件、双向投影 — Claude Code、OpenCode、Codex、
     Cursor、Gemini CLI、Continue、Windsurf、Roo Code、Cline）以及其余的
     数据驱动**广度层**（内存+同形状MCP+代理技能）。这个广度/深度

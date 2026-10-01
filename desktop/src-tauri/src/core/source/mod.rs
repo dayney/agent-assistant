@@ -90,12 +90,12 @@ pub(crate) fn write_config(home: &Path, config: &Config) -> Result<(), String> {
     let mut raw = config.raw.clone();
     let root = raw
         .as_table_mut()
-        .ok_or_else(|| "agentsync.toml root must be a table".to_string())?;
+        .ok_or_else(|| "agent-assistant.toml root must be a table".to_string())?;
     let agents = root
         .entry("agents")
         .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
         .as_table_mut()
-        .ok_or_else(|| "agentsync.toml [agents] must be a table".to_string())?;
+        .ok_or_else(|| "agent-assistant.toml [agents] must be a table".to_string())?;
     for (name, agent) in &config.agents {
         if !agents.contains_key(name) {
             let value = toml::Value::try_from(agent)
@@ -104,12 +104,12 @@ pub(crate) fn write_config(home: &Path, config: &Config) -> Result<(), String> {
         }
     }
     let mut body =
-        toml::to_string(&raw).map_err(|error| format!("serialize agentsync.toml: {error}"))?;
+        toml::to_string(&raw).map_err(|error| format!("serialize agent-assistant.toml: {error}"))?;
     if !body.ends_with('\n') {
         body.push('\n');
     }
-    iox::atomic_write(&home.join("agentsync.toml"), body.as_bytes())
-        .map_err(|error| format!("write agentsync.toml: {error}"))
+    iox::atomic_write(&home.join("agent-assistant.toml"), body.as_bytes())
+        .map_err(|error| format!("write agent-assistant.toml: {error}"))
 }
 
 pub(crate) fn write_memory(home: &Path, memory: &Memory) -> Result<(), String> {
@@ -149,7 +149,7 @@ impl Config {
 }
 
 fn load_config(home: &Path) -> Result<Config, String> {
-    let path = home.join("agentsync.toml");
+    let path = home.join("agent-assistant.toml");
     let body = match fs::read_to_string(&path) {
         Ok(body) => body,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
@@ -488,16 +488,16 @@ fn validate_fragment_name(name: &str) -> Result<(), String> {
 }
 
 fn validate_reserved_markers(memory: &Memory) -> Result<(), String> {
-    if memory.body.contains("agentsync:managed") {
+    if memory.body.contains("agent-assistant:managed") {
         return Err(
-            "memory/AGENTS.md contains the reserved marker \"agentsync:managed\"".to_string(),
+            "memory/AGENTS.md contains the reserved marker \"agent-assistant:managed\"".to_string(),
         );
     }
     for (name, content) in &memory.fragments {
         validate_fragment_name(name)?;
-        if content.contains("agentsync:managed") {
+        if content.contains("agent-assistant:managed") {
             return Err(format!(
-                "memory fragment {name:?} contains the reserved marker \"agentsync:managed\""
+                "memory fragment {name:?} contains the reserved marker \"agent-assistant:managed\""
             ));
         }
     }
@@ -523,7 +523,7 @@ mod tests {
     #[test]
     fn config_update_preserves_unknown_fields() {
         let dir = TestDir::new("source-config-extra");
-        let config_path = dir.path().join("agentsync.toml");
+        let config_path = dir.path().join("agent-assistant.toml");
         fs::write(
             &config_path,
             "custom = \"keep\"\n\n[agents.codex]\nenabled = true\nfuture_key = \"keep agent data\"\n\n[future]\nanswer = 42\n",

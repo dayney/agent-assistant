@@ -1,7 +1,8 @@
 use super::mcp_adapter::{resolve_target, McpNativeFormat};
+use super::mcp_runtime::runtime_check;
 use super::model::{
     CredentialConflict, McpPromotionResult, NativeMcpPromotionRequest, ProjectMcpPromotionRequest,
-    PushMcpToAgentRequest, PushMcpToAgentResult, RuntimeDetail, SaveMcpRequest, SaveMcpResult,
+    PushMcpToAgentRequest, PushMcpToAgentResult, SaveMcpRequest, SaveMcpResult,
     VerifyMcpInAgentRequest, VerifyMcpInAgentResult,
 };
 use super::rules::validate_project_root;
@@ -10,10 +11,7 @@ use super::Core;
 use crate::core::{iox, mcp, paths, source};
 use serde_json::{json, Map as JsonMap, Value};
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::process::Command;
 
 impl Core {
     pub(crate) fn promote_project_mcp(
@@ -369,7 +367,7 @@ impl Core {
             .collect();
         let (runtime_status, runtime_detail) = if request.runtime_check {
             // 始终对 agent 实际配置执行真实测试，无论配置是否与 canonical 一致。
-            let (s, d) = runtime_check(&actual);
+            let (s, d) = runtime_check(&actual, request.test_target.as_deref());
             (s, Some(d))
         } else {
             ("not-requested".to_string(), None)
@@ -758,330 +756,6 @@ fn mcp_credential_maps_match(
     expected == actual
 }
 
-/// 对 MCP server 发起真实的初始化探测，返回 (status, detail)。
-/// - stdio MCP：spawn 进程，发送 MCP initialize JSON-RPC
-/// - HTTP MCP：POST 到 /mcp 端点，发送 MCP initialize JSON-RPC
-fn runtime_check(server: &source::McpServer) -> (String, RuntimeDetail) {
-    if !server.url.is_empty() {
-        return runtime_check_http(server);
-    }
-    if server.command.is_empty() {
-        return (
-            "not-applicable".to_string(),
-            RuntimeDetail {
-                protocol: "stdio".to_string(),
-                latency_ms: None,
-                tool_count: None,
-                server_name: None,
-                error: Some("未配置运行命令".to_string()),
-            },
-        );
-    }
-    let t0 = Instant::now();
-    let mut child = match Command::new(&server.command)
-        .args(&server.args)
-        .envs(server.env.iter())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => {
-            return (
-                format!("spawn-error: {error}"),
-                RuntimeDetail {
-                    protocol: "stdio".to_string(),
-                    latency_ms: None,
-                    tool_count: None,
-                    server_name: None,
-                    error: Some(format!("进程启动失败：{error}")),
-                },
-            );
-        }
-    };
-    let Some(mut stdin) = child.stdin.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return (
-            "stdin-unavailable".to_string(),
-            RuntimeDetail {
-                protocol: "stdio".to_string(),
-                latency_ms: None,
-                tool_count: None,
-                server_name: None,
-                error: Some("无法获取进程 stdin".to_string()),
-            },
-        );
-    };
-    let init_req = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"agentsync","version":"0.1.0"}}}
-"#;
-    if let Err(error) = stdin.write_all(init_req) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return (
-            format!("write-error: {error}"),
-            RuntimeDetail {
-                protocol: "stdio".to_string(),
-                latency_ms: None,
-                tool_count: None,
-                server_name: None,
-                error: Some(format!("写入 stdin 失败：{error}")),
-            },
-        );
-    }
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let (init_sender, init_receiver) = mpsc::channel::<std::io::Result<InitializeResponse>>();
-    let (err_sender, err_receiver) = mpsc::channel::<String>();
-    if let Some(mut out) = stdout {
-        std::thread::spawn(move || {
-            let result = read_initialize_response(&mut BufReader::new(&mut out));
-            let _ = init_sender.send(result);
-        });
-    }
-    if let Some(mut err) = stderr {
-        std::thread::spawn(move || {
-            let mut buf = String::new();
-            let _ = err.read_to_string(&mut buf);
-            let _ = err_sender.send(buf);
-        });
-    }
-    let deadline = Instant::now() + Duration::from_secs(8);
-    let init_result = loop {
-        if let Ok(r) = init_receiver.try_recv() {
-            break r;
-        }
-        if let Ok(Some(exit)) = child.try_wait() {
-            break Err(std::io::Error::other(format!("进程提前退出：{exit}")));
-        }
-        if Instant::now() >= deadline {
-            break Err(std::io::Error::other("等待响应超时（8s）"));
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let latency_ms = t0.elapsed().as_millis() as u64;
-    // 发送 initialized 通知（如果成功）
-    if let Ok(ref resp) = init_result {
-        if resp.status == "initialized" {
-            let _ = stdin.write_all(
-                br#"{"jsonrpc":"2.0","method":"notifications/initialized"}
-"#,
-            );
-        }
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    // 收集 stderr 诊断
-    let diagnostics = err_receiver
-        .recv_timeout(Duration::from_secs(1))
-        .unwrap_or_default();
-    let diag_error = diagnostics
-        .lines()
-        .find(|line| {
-            let l = line.to_ascii_lowercase();
-            l.contains("unknown argument") || l.contains("unknown arguments") || l.contains("error")
-        })
-        .map(str::to_string);
-    match init_result {
-        Ok(resp) if resp.status == "initialized" => (
-            "initialized".to_string(),
-            RuntimeDetail {
-                protocol: "stdio".to_string(),
-                latency_ms: Some(latency_ms),
-                tool_count: resp.tool_count,
-                server_name: resp.server_name,
-                error: diag_error,
-            },
-        ),
-        Ok(resp) => {
-            let err_msg = diag_error.or_else(|| Some(resp.status.clone()));
-            (
-                resp.status,
-                RuntimeDetail {
-                    protocol: "stdio".to_string(),
-                    latency_ms: Some(latency_ms),
-                    tool_count: None,
-                    server_name: None,
-                    error: err_msg,
-                },
-            )
-        }
-        Err(e) => {
-            let msg = diag_error.unwrap_or_else(|| e.to_string());
-            (
-                "timeout".to_string(),
-                RuntimeDetail {
-                    protocol: "stdio".to_string(),
-                    latency_ms: Some(latency_ms),
-                    tool_count: None,
-                    server_name: None,
-                    error: Some(msg),
-                },
-            )
-        }
-    }
-}
-
-/// 对 HTTP MCP server 发送 MCP initialize 请求进行真实测试
-fn runtime_check_http(server: &source::McpServer) -> (String, RuntimeDetail) {
-    // 规范化端点：若不含路径则追加 /mcp
-    let endpoint = {
-        let u = server.url.trim_end_matches('/');
-        if u.ends_with("/mcp") || u.ends_with("/sse") {
-            u.to_string()
-        } else {
-            format!("{u}/mcp")
-        }
-    };
-    let init_body = json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": "2024-11-05",
-            "capabilities": {},
-            "clientInfo": { "name": "agentsync", "version": "0.1.0" }
-        }
-    });
-    let t0 = Instant::now();
-    let resp = ureq::post(&endpoint)
-        .header("Content-Type", "application/json")
-        .header("Accept", "application/json, text/event-stream")
-        .send_json(&init_body);
-    let latency_ms = t0.elapsed().as_millis() as u64;
-    match resp {
-        Ok(response) => {
-            let status_code = response.status();
-            let body: Value = match response.into_body().read_json() {
-                Ok(v) => v,
-                Err(e) => {
-                    return (
-                        format!("http-parse-error: {status_code}"),
-                        RuntimeDetail {
-                            protocol: "http".to_string(),
-                            latency_ms: Some(latency_ms),
-                            tool_count: None,
-                            server_name: None,
-                            error: Some(format!("HTTP {status_code}，响应解析失败：{e}")),
-                        },
-                    );
-                }
-            };
-            // 提取 server 信息
-            let server_name = body
-                .pointer("/result/serverInfo/name")
-                .and_then(Value::as_str)
-                .map(str::to_string);
-            // initialize 的 tools capability 不包含工具列表，不能将未知数量显示为 0。
-            let tool_count = body
-                .pointer("/result/tools")
-                .and_then(Value::as_array)
-                .map(Vec::len);
-            if body.get("result").is_some() {
-                (
-                    "initialized".to_string(),
-                    RuntimeDetail {
-                        protocol: "http".to_string(),
-                        latency_ms: Some(latency_ms),
-                        tool_count,
-                        server_name,
-                        error: None,
-                    },
-                )
-            } else {
-                let err = body
-                    .pointer("/error/message")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| format!("HTTP {status_code}，服务器返回错误"));
-                (
-                    "initialize-error".to_string(),
-                    RuntimeDetail {
-                        protocol: "http".to_string(),
-                        latency_ms: Some(latency_ms),
-                        tool_count: None,
-                        server_name: None,
-                        error: Some(err),
-                    },
-                )
-            }
-        }
-        Err(e) => (
-            "http-error".to_string(),
-            RuntimeDetail {
-                protocol: "http".to_string(),
-                latency_ms: Some(latency_ms),
-                tool_count: None,
-                server_name: None,
-                error: Some(format!("连接失败：{e}")),
-            },
-        ),
-    }
-}
-
-struct InitializeResponse {
-    status: String,
-    tool_count: Option<usize>,
-    server_name: Option<String>,
-}
-
-fn read_initialize_response(reader: &mut impl BufRead) -> std::io::Result<InitializeResponse> {
-    let mut line = String::new();
-    for _ in 0..16 {
-        line.clear();
-        let size = reader.read_line(&mut line)?;
-        if size == 0 {
-            return Ok(InitializeResponse {
-                status: "eof-before-initialize".to_string(),
-                tool_count: None,
-                server_name: None,
-            });
-        }
-        if let Some(resp) = initialize_response_status(&line) {
-            return Ok(resp);
-        }
-    }
-    Ok(InitializeResponse {
-        status: "invalid-initialize-response".to_string(),
-        tool_count: None,
-        server_name: None,
-    })
-}
-
-fn initialize_response_status(line: &str) -> Option<InitializeResponse> {
-    let value: Value = serde_json::from_str(line).ok()?;
-    let object = value.as_object()?;
-    if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
-        || object.get("id").and_then(Value::as_i64) != Some(1)
-    {
-        return None;
-    }
-    if object.get("result").is_some() {
-        let server_name = value
-            .pointer("/result/serverInfo/name")
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        let tool_count = value
-            .pointer("/result/tools")
-            .and_then(Value::as_array)
-            .map(Vec::len);
-        Some(InitializeResponse {
-            status: "initialized".to_string(),
-            tool_count,
-            server_name,
-        })
-    } else if object.get("error").is_some() {
-        Some(InitializeResponse {
-            status: "initialize-error".to_string(),
-            tool_count: None,
-            server_name: None,
-        })
-    } else {
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{mcp_mismatched_fields, Core};
@@ -1092,7 +766,7 @@ mod tests {
 
     fn options(dir: &TestDir) -> Options {
         Options {
-            home: dir.path().join("global/.agentsync"),
+            home: dir.path().join("global/.agent-assistant"),
             projects_root: dir.path().join("projects"),
             native_root: dir.path().join("native"),
         }
@@ -1100,7 +774,7 @@ mod tests {
 
     fn project(dir: &TestDir) -> std::path::PathBuf {
         let project = dir.path().join("project");
-        fs::create_dir_all(project.join(".agentsync/mcp")).unwrap();
+        fs::create_dir_all(project.join(".agent-assistant/mcp")).unwrap();
         project
     }
 
@@ -1109,7 +783,7 @@ mod tests {
         let dir = TestDir::new("mcp-promotion");
         let project = project(&dir);
         fs::write(
-            project.join(".agentsync/mcp/chrome-devtools.toml"),
+            project.join(".agent-assistant/mcp/chrome-devtools.toml"),
             "[server]\nname = \"chrome-devtools\"\nrecipe = \"chrome-devtools\"\n",
         )
         .unwrap();
@@ -1123,7 +797,7 @@ mod tests {
         assert_eq!(result.status, "promoted");
         assert!(dir
             .path()
-            .join("global/.agentsync/mcp/chrome-devtools.toml")
+            .join("global/.agent-assistant/mcp/chrome-devtools.toml")
             .is_file());
     }
 
@@ -1131,15 +805,15 @@ mod tests {
     fn rejects_conflicting_global_mcp_instead_of_overwriting() {
         let dir = TestDir::new("mcp-promotion-conflict");
         let project = project(&dir);
-        fs::create_dir_all(dir.path().join("global/.agentsync/mcp")).unwrap();
+        fs::create_dir_all(dir.path().join("global/.agent-assistant/mcp")).unwrap();
         fs::write(
-            project.join(".agentsync/mcp/chrome-devtools.toml"),
+            project.join(".agent-assistant/mcp/chrome-devtools.toml"),
             "[server]\nname = \"chrome-devtools\"\nrecipe = \"chrome-devtools\"\n",
         )
         .unwrap();
         fs::write(
             dir.path()
-                .join("global/.agentsync/mcp/chrome-devtools.toml"),
+                .join("global/.agent-assistant/mcp/chrome-devtools.toml"),
             "[server]\nname = \"other\"\nrecipe = \"chrome-devtools\"\n",
         )
         .unwrap();
@@ -1259,6 +933,7 @@ mod tests {
                 mcp_id: "github".to_string(),
                 agent: "codex".to_string(),
                 runtime_check: false,
+                test_target: None,
             })
             .unwrap();
         assert_eq!(found.status, "found");
@@ -1269,6 +944,7 @@ mod tests {
                 mcp_id: "missing-mcp".to_string(),
                 agent: "codex".to_string(),
                 runtime_check: false,
+                test_target: None,
             })
             .unwrap();
         assert_eq!(missing.status, "missing");
@@ -1317,6 +993,7 @@ mod tests {
                 mcp_id: "chrome-devtools".to_string(),
                 agent: "antigravity".to_string(),
                 runtime_check: false,
+                test_target: None,
             })
             .unwrap();
         assert_eq!(verify.status, "found");
@@ -1359,6 +1036,7 @@ mod tests {
                 mcp_id: "chrome-devtools".to_string(),
                 agent: "cursor".to_string(),
                 runtime_check: false,
+                test_target: None,
             })
             .unwrap();
 
@@ -1521,7 +1199,7 @@ mod tests {
     }
 
     #[test]
-    fn update_preserves_native_credentials_and_runs_with_them() {
+    fn update_preserves_native_credentials_but_rejects_incomplete_handshake() {
         let dir = TestDir::new("mcp-update-preserves-secret");
         let opts = options(&dir);
         fs::create_dir_all(opts.home.join("mcp")).unwrap();
@@ -1553,11 +1231,30 @@ mod tests {
                 mcp_id: "runtime-test".to_string(),
                 agent: "cursor".to_string(),
                 runtime_check: true,
+                test_target: None,
             })
             .unwrap();
         assert_eq!(verification.status, "mismatch");
         assert_eq!(verification.mismatched_fields, vec!["env"]);
-        assert_eq!(verification.runtime_status, "initialized");
+        assert_eq!(verification.runtime_status, "failed");
+        assert!(verification
+            .runtime_detail
+            .unwrap()
+            .error
+            .unwrap()
+            .contains("初始化响应缺少协议版本"));
+    }
+
+    #[test]
+    fn initialize_only_is_not_a_functional_pass() {
+        let server = crate::core::source::McpServer {
+            command: "sh".into(),
+            args: vec!["-c".into(), r#"read request; printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"F2C MCP","version":"test"}}}'; read request; read request; printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}'"#.into()],
+            ..Default::default()
+        };
+        let (status, detail) = super::runtime_check(&server, None);
+        assert_eq!(status, "not-tested", "初始化不能冒充功能验证通过");
+        assert_eq!(detail.checks[2].status, "not-run");
     }
 
     #[test]
@@ -1577,7 +1274,9 @@ mod tests {
             runner: String::new(),
         };
 
-        assert_eq!(super::runtime_check(&server).0, "eof-before-initialize");
+        let (status, detail) = super::runtime_check(&server, None);
+        assert_eq!(status, "failed");
+        assert!(detail.error.unwrap().contains("响应前进程已退出"));
     }
 
     // ── 以下三个测试覆盖 HANDOFF.md §3.3 中描述的根因问题 ──

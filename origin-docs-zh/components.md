@@ -8,12 +8,12 @@
 
 
 ```
-cmd/agentsync/        # main(): inject version ldflags, call cli.Execute()
+cmd/agent-assistant/        # main(): inject version ldflags, call cli.Execute()
 internal/
 ├── cli/              # cobra command tree (entry layer)
 ├── source/           # the canonical model + loaders/writers   ← the schema
 ├── secrets/          # ${secret:}/${env:} resolve · re-reference · mask
-├── project/          # .agentsync/ tree overlay discovery + merge
+├── project/          # .agent-assistant/ tree overlay discovery + merge
 ├── adapter/          # the per-agent Adapter interface + registry
 │   ├── claude/ opencode/ codex/       # 9 deep adapters (agent-specific,
 │   ├── cursor/ gemini/ continuedev/   # often bidirectional; claude is
@@ -28,7 +28,7 @@ internal/
 ├── git/              # leaf go-git wrapper: local dir rollback history (issue #118)
 ├── iox/              # atomic write + file lock
 ├── jsonkeys/         # per-key JSON-pointer merge (preserve foreign keys)
-├── paths/            # AGENTSYNC_HOME / TARGET_ROOT / HOME resolution
+├── paths/            # AGENT_ASSISTANT_HOME / TARGET_ROOT / HOME resolution
 ├── ui/               # presentation: Printer · color · glyphs · diagnostics · WarnWriter
 ├── log/              # slog setup (installs ui.SlogHandler as the default)
 └── testenv/          # hermetic-container test guard
@@ -40,7 +40,7 @@ internal/
 
 ## 入口层
 
-### `cmd/agentsync`
+### `cmd/agent-assistant`
 二进制文件的 `main`。通过 `-ldflags` 注入 `Version`/`Commit`/`Date` 并调用
 `cli.Execute()`。这里没有其他东西居住。
 
@@ -66,7 +66,7 @@ internal/
 ## 核心模型
 
 ### `internal/source` — *架构*
-加载并表示 `~/.agentsync/`。这里的 TOML 标记的结构*是*
+加载并表示 `~/.agent-assistant/`。这里的 TOML 标记的结构*是*
 适配器渲染的规范模型；还提供回写助手和
 内存碎片扩展。
 - **键：** `Canonical`（根模型：`Config`、`MCPServers`、`Skills`、
@@ -105,13 +105,13 @@ internal/
   （`ResidualSecretCleartext` 后盾），`runtime.go`。
 
 ### `internal/project`
-发现存储库的项目范围源树 - `.agentsync/` **目录**
-（与用户范围 `~/.agentsync/` 相同的磁盘布局）通过向上查找找到
+发现存储库的项目范围源树 - `.agent-assistant/` **目录**
+（与用户范围 `~/.agent-assistant/` 相同的磁盘布局）通过向上查找找到
 来自 Cwd — 并覆盖其规范（项目代理、MCP/LSP/技能/
 子代理/命令/挂钩、额外内存）到基本用户规范上。退休者
-不再读取 M5 单文件 `.agentsync.toml` 标记：`Discover` 表面
-如果发现没有 `.agentsync/` 树，则 **迁移错误**。
-- **键：** `DirName` (`.agentsync`); `LegacyMarkerFile` (`.agentsync.toml`,
+不再读取 M5 单文件 `.agent-assistant.toml` 标记：`Discover` 表面
+如果发现没有 `.agent-assistant/` 树，则 **迁移错误**。
+- **键：** `DirName` (`.agent-assistant`); `LegacyMarkerFile` (`.agent-assistant.toml`,
   仅迁移）； `Home(root)`； `Discover(start) (root, found, err)`；
   `Merge(base, proj) source.Canonical`。
 - **取决于：**来源。
@@ -169,7 +169,7 @@ Gemini) 摄取会留下未捕获的 `settings.json` 挂钩事件，并在以下�
 每个支持 MCP 的适配器重用的共享 `Extra` 直通帮助程序：
 `ExtraNativeKeys`（将未建模的本机字段捕获到`source.*Spec.Extra`中）和
 `MergeExtra`（将它们投影回渲染）。两者都保留 `__` 前缀作为
-agentsync-internal 命名空间 — 捕获和渲染对称 — 因此一个适配器的
+agent-assistant-internal 命名空间 — 捕获和渲染对称 — 因此一个适配器的
 合成元数据（Continuedev 的 `__block_version`/`__block_schema`）永远不能
 泄漏到另一个代理的配置中；看到
 [architecture.md § 8](architecture.md#8-secrets--how-the-leak-is-prevented)。
@@ -268,7 +268,7 @@ Continue 适配器（包 `continuedev` — `continue` 是 Go 关键字；
 继续“块”——每个项目一个文件，因此**没有密钥合并**
 （`KeyMergeStrategy()` 返回 `""`）：MCP → `.continue/mcpServers/<id>.yaml`
 （stdio 命令/args/env；远程 `streamable-http`/`sse` + `url` +
-`requestOptions.headers`）；内存 → `.continue/rules/agentsync.md` (a
+`requestOptions.headers`）；内存 → `.continue/rules/agent-assistant.md` (a
 Frontmatter-less 始终适用规则）；命令 → `.continue/prompts/<name>.md`
 提示块。技能/子代理/挂钩/LSP 没有忠实的“继续”目标并且
 会被报告跳过（Skill/Subagent/Hook/LSP）。否
@@ -284,12 +284,12 @@ Windsurf（级联）适配器 — MCP、内存和斜线命令、**范围-
 不对称**以匹配 Windsurf 的布局：只有 **MCP** 仅限用户范围
 (`~/.codeium/windsurf/mcp_config.json`, JSON `mcpServers` 通过 `merge-json-keys`;
 远程使用 `serverUrl`），在项目范围内跳过（报告）。 **内存**和
-**命令**在**两个**范围内渲染 - 项目 → `.windsurf/rules/agentsync.md`
+**命令**在**两个**范围内渲染 - 项目 → `.windsurf/rules/agent-assistant.md`
 (工作空间规则) / `.windsurf/workflows/<name>.md`, 用户 → 全局规则文件
 `~/.codeium/windsurf/memories/global_rules.md` / `~/.codeium/windsurf/global_workflows/`
 - 所有简单的降价。技能/子代理/挂钩/LSP 没有 Windsurf 概念，并且是
 跳过了。它**实现`WarnEmitter`**：`Ingest`在工作空间时发出警告
-规则缺少 agentsync-rendered `trigger: always_on` frontmatter。否
+规则缺少 agent-assistant-rendered `trigger: always_on` frontmatter。否
 `PluginIngester`。
 - **键：** `New(Options) *Adapter`； `Adapter` 方法； `IngestMCPSpec`。
 - **取决于：**适配器、适配器/克劳德（额外助手）、秘密、来源、
@@ -301,7 +301,7 @@ Windsurf（级联）适配器 — MCP、内存和斜线命令、**范围-
 Roo Code 适配器 — 通过干净文件系统的 MCP、内存和斜线命令
 `.roo/` 路径。 MCP → `.roo/mcp.json`（项目级，`mcpServers` 通过
 `merge-json-keys`；远程使用显式 `type: streamable-http`/`sse`)；记忆 →
-`.roo/rules/agentsync.md`（简单的降价规则）和命令→
+`.roo/rules/agent-assistant.md`（简单的降价规则）和命令→
 `.roo/commands/<name>.md`（markdown + frontmatter — 保留 `description` +
 `argument-hint`），都在用户*和*项目范围内。 Roo 的全局 MCP 是 VS Code
 globalStorage（非目标 — 用户范围 MCP 被报告为跳过）。跳过
@@ -316,7 +316,7 @@ globalStorage（非目标 — 用户范围 MCP 被报告为跳过）。跳过
 Cline 适配器 — MCP、内存和斜线命令，**范围不对称**：MCP
 在用户范围内渲染到 Cline CLI 的干净 `~/.cline/mcp.json`
 (`merge-json-keys`; 传输推断，无 `type` — 远程使用 `url`+`headers`),
-while 内存（`.clinerules/agentsync.md`，普通 markdown）和命令
+while 内存（`.clinerules/agent-assistant.md`，普通 markdown）和命令
 (`.clinerules/workflows/<name>.md`, plain markdown) 在项目范围内渲染；的
 不适用的范围报告跳过。 Cline 没有项目 MCP 文件（其 VS Code
 扩展使用操作系统/编辑器特定的全局存储代理同步不写）及其
@@ -334,7 +334,7 @@ hooks/LSP 没有 Cline 概念，因此会被跳过。不发出摄取警告
 **广度层**适配器：一种数据驱动的 `Adapter` 实现，服务于
 许多代理来自经过验证的 `Spec` (`specs.go`) 表，而不是包
 每个。涵盖**内存**（规则/说明文件，纯降价），**MCP** 其中
-代理读取agentsync可以表达的JSON服务器映射，以及**代理技能**
+代理读取agent-assistant可以表达的JSON服务器映射，以及**代理技能**
 （`SKILL.md` 目录），代理本机扫描技能目录 — 每个
 其他组件被报告为跳过。 `Spec` 声明每个作用域的内存/MCP/技能
 路径加上捕获尾部方差的 MCP“方言”旋钮（顶级键
@@ -448,14 +448,14 @@ id 到路径中）——针对任何适配器之前的 `source.ValidateComponent
 ### `internal/git`
 代码库中**唯一** `go-git` 表面：仅限本地、目录级
 目标 git 备份的回滚历史记录（问题 #118）。每个管理
-目标目录成为其自己的存储库，带有 `[agentsync] managed = true`
-标记，以便 agentsync 只自动提交到它创建的存储库中；检查点是
+目标目录成为其自己的存储库，带有 `[agent-assistant] managed = true`
+标记，以便 agent-assistant 只自动提交到它创建的存储库中；检查点是
 每次应用后记录，并且 `revert` 回滚目录仅追加。它暴露了
 **无** 远程/推送 API — 由源扫描 `TestNoPushSurface` 强制执行
 保护 - 因此备份永远不会离开机器（历史记录可能保存
 渲染文件已包含的明文秘密）。
 - **键：** `Detect`/`State` (`StateUntracked`/`StateAgentsyncOwned`/`StateForeign`;
-  `State.String()` → `agentsync-versioned` / `foreign source control` / `untracked`);
+  `State.String()` → `agent-assistant-versioned` / `foreign source control` / `untracked`);
   `Init`/`Open`/`OwnsExactly`/`HasNestedRepoBelow`； `Stage`/`StageTrackedDeletions`/
   `CommitStaged`/`SnapshotDirtyTracked`/`IsClean`; `Log`/`Resolve`/`Plan`/`Restore`；
   `Identity`； `NoticeFile`。
@@ -475,7 +475,7 @@ id 到路径中）——针对任何适配器之前的 `source.ValidateComponent
 - **文件：** `jsonkeys.go`。
 
 ### `internal/paths`
-解决`AGENTSYNC_HOME`、`AGENTSYNC_TARGET_ROOT`和`$HOME`；之间转换
+解决`AGENT_ASSISTANT_HOME`、`AGENTSYNC_TARGET_ROOT`和`$HOME`；之间转换
 可移植状态的绝对形式和 `${HOME}` 相对形式。
 - **键：** `Env`（接口），`OSEnv`，`MapEnv`； `HomeDir`； `AgentsyncHome`；
   `HomeRelative`/`FromHomeRelative`。
@@ -550,7 +550,7 @@ CLI 的诊断词汇表而不是 stdlib 默认的时间戳
 `ui.Sanitize`（它们不得导入 `ui` — 该约束是
 `warning: ` 哨兵存在），因此如果 `ui` 不进行清理，则不会执行任何操作。它
 仅清理消息**正文**；直通分支保持原样，因为
-该分支带有 agentsync 自己的已样式化行，其 ANSI 清理
+该分支带有 agent-assistant 自己的已样式化行，其 ANSI 清理
 会脱衣。
 
 该逆止器不会取代发射器处的 `%q`，其界限值得说明

@@ -1,16 +1,16 @@
 <div align="center">
 
-# agentsync — 用户指南
+# agent-assistant — 用户指南
 
 **您机器上每个 AI 编码代理的一个事实来源。**
 
 *一次*定义您的 MCP 服务器、内存、技能和市场插件。
-运行`agentsync apply`。看着他们着陆——正确翻译——穿过**31
+运行`agent-assistant apply`。看着他们着陆——正确翻译——穿过**31
 代理**：九个深度适配器（Claude Code、OpenCode、Codex CLI、Cursor、Gemini CLI、
 Continue、Windsurf、Roo Code、Cline）加上 22 个代理广度层（amp、goose、
 qwen、warp、zed、kiro、junie、factory、copilot、crush、...）。
 
-[为什么选择 agentsync](#why-agentsync) · [安装](#install) · [您的第一次同步](#your-first-sync-5-minutes) · [已有配置？](#already-have-configs) · [每日循环](#the-daily-loop) · [构建配置](#building-your-config) · [命令参考](#command-reference)
+[为什么选择 agent-assistant](#why-agent-assistant) · [安装](#install) · [您的第一次同步](#your-first-sync-5-minutes) · [已有配置？](#already-have-configs) · [每日循环](#the-daily-loop) · [构建配置](#building-your-config) · [命令参考](#command-reference)
 
 </div>
 
@@ -24,9 +24,9 @@ qwen、warp、zed、kiro、junie、factory、copilot、crush、...）。
 写入配置文件并祈祷它永远不会出现在 git 中。您的 `~/.claude.json` 和您的
 OpenCode 配置慢慢地分开，您不知道哪一个是“正确的”。
 
-agentsync 修复了扇出问题。您在 `~/.agentsync/` 中保留**一个规范配置**
+agent-assistant 修复了扇出问题。您在 `~/.agent-assistant/` 中保留**一个规范配置**
 — 小型、可手动编辑的 TOML 和 Markdown 文件，您可以提交到 dotfiles 存储库
-— 并且agentsync 将其投影为每个代理的*本机* 格式。添加服务器
+— 并且agent-assistant 将其投影为每个代理的*本机* 格式。添加服务器
 一次；它无处不在。安装一次插件；每个了解的代理商
 它的组件得到它们。将秘密引用为 `${secret:github.token}`；这是
 在应用时解决并且**从未**以明文形式写回。
@@ -48,7 +48,7 @@ chezmoi 式合并 — 将编辑内容采用到源代码中，或重新强加源�
 
 
 ```
-   ~/.agentsync/            apply            ~/.claude.json
+   ~/.agent-assistant/            apply            ~/.claude.json
    (your source)   ───────────────────▶     ~/.config/opencode/…
    TOML + markdown     render + translate    (what agents read)
         ▲                                            │
@@ -58,7 +58,7 @@ chezmoi 式合并 — 将编辑内容采用到源代码中，或重新强加源�
 
 
 
-- **来源** — 您在 `~/.agentsync/` 中提交的内容。
+- **来源** — 您在 `~/.agent-assistant/` 中提交的内容。
 - **`apply`** — 渲染源并写入每个代理的本机配置。
 - **漂移** — 代理（或您）编辑了本机文件； `status`/`diff` 显示它。
 - **`reconcile`** — 将该编辑合并回源代码，或覆盖它。
@@ -77,8 +77,8 @@ chezmoi 式合并 — 将编辑内容采用到源代码中，或重新强加源�
 
 
 ```bash
-go install github.com/spxrogers/agentsync/cmd/agentsync@latest
-# or: git clone … && go build ./cmd/agentsync
+go install github.com/spxrogers/agent-assistant/cmd/agent-assistant@latest
+# or: git clone … && go build ./cmd/agent-assistant
 ```
 
 
@@ -89,7 +89,7 @@ go install github.com/spxrogers/agentsync/cmd/agentsync@latest
 
 ```bash
 brew tap spxrogers/tap
-brew install agentsync
+brew install agent-assistant
 ```
 
 
@@ -100,22 +100,22 @@ brew install agentsync
 
 ```bash
 scoop bucket add spxrogers https://github.com/spxrogers/scoop-bucket
-scoop install agentsync
+scoop install agent-assistant
 # or:
-choco install agentsync
+choco install agent-assistant
 ```
 
 
 
-**Linux** — [发布页面](https://github.com/spxrogers/agentsync/releases) 上的 `.deb`/`.rpm`。
-（AUR 包装已连接，但尚未发布 - [问题 #13](https://github.com/spxrogers/agentsync/issues/13)。）
+**Linux** — [发布页面](https://github.com/spxrogers/agent-assistant/releases) 上的 `.deb`/`.rpm`。
+（AUR 包装已连接，但尚未发布 - [问题 #13](https://github.com/spxrogers/agent-assistant/issues/13)。）
 
 验证：
 
 
 
 ```bash
-agentsync --version
+agent-assistant --version
 ```
 
 
@@ -130,23 +130,23 @@ agentsync --version
 
 
 ```bash
-# 1. Create ~/.agentsync/ and its layout.
-agentsync init
+# 1. Create ~/.agent-assistant/ and its layout.
+agent-assistant init
 
 # 2. Register the agents you use.
-agentsync agent add claude
-agentsync agent add opencode
+agent-assistant agent add claude
+agent-assistant agent add opencode
 
 # 3. Add an MCP server once — it will fan out to both agents.
-agentsync mcp add github \
+agent-assistant mcp add github \
   --command npx \
   --args "-y,@modelcontextprotocol/server-github"
 
 # 4. Preview before writing anything. Always safe; never touches disk.
-agentsync apply --dry-run
+agent-assistant apply --dry-run
 
 # 5. Apply for real.
-agentsync apply
+agent-assistant apply
 ```
 
 
@@ -182,54 +182,54 @@ jq '.mcp.github'        ~/.config/opencode/opencode.json
 
 
 ```bash
-# See what's on disk vs. what agentsync would write.
-agentsync status
+# See what's on disk vs. what agent-assistant would write.
+agent-assistant status
 
 # Pull native config into your canonical source.
 # Selector grammar: <agent>[:<component>[:<name>]] — drop parts to widen scope.
-agentsync import claude --dry-run       # preview what a full import would write
-agentsync import claude                 # the agent's full native config
-agentsync import claude:mcp             # every MCP server
-agentsync import claude:mcp:github      # a single MCP server
-agentsync import claude:plugin          # every installed plugin + marketplace
-agentsync import opencode:subagent:reviewer
-agentsync import opencode:mcp:linear
+agent-assistant import claude --dry-run       # preview what a full import would write
+agent-assistant import claude                 # the agent's full native config
+agent-assistant import claude:mcp             # every MCP server
+agent-assistant import claude:mcp:github      # a single MCP server
+agent-assistant import claude:plugin          # every installed plugin + marketplace
+agent-assistant import opencode:subagent:reviewer
+agent-assistant import opencode:mcp:linear
 
-# Now it's in ~/.agentsync/ — apply to fan it out to your other agents.
-agentsync apply
+# Now it's in ~/.agent-assistant/ — apply to fan it out to your other agents.
+agent-assistant apply
 ```
 
 删除名称会导入组件的每个条目；删除组件
 也导入代理拥有的所有内容（MCP、技能、子代理、命令、挂钩、
 LSP、内存、**和插件**）一次性完成。批量导入找不到任何内容
 组件报告它并干净地退出而不是出错。将 `--dry-run` 添加到
-列出导入将在不触及 `~/.agentsync/` 的情况下写入的源文件。
+列出导入将在不触及 `~/.agent-assistant/` 的情况下写入的源文件。
 
 **导入永远不会重新捕获插件自己的组件** - 子代理、技能、
 命令、MCP 服务器、LSP 服务器和类似的挂钩（每个 *handler* 挂钩，因此
 插件挂钩您也挂钩的事件永远不会花费您自己的处理程序）。申请后，插件的
 组件位于代理的本机配置中，与其他组件没有区别
-你自己写的 - 代理的配置没有提示agentsync放置了哪些
+你自己写的 - 代理的配置没有提示agent-assistant放置了哪些
 那里。导入它们会创建冲突的规范副本
 在下一个应用中使用插件自己的，因此 `import` 会跳过它们并说明哪个
 插件提供了每个。明确地命名一个
-(`agentsync import claude:subagent:feature-dev-code-reviewer`) 是一个错误而不是
+(`agent-assistant import claude:subagent:feature-dev-code-reviewer`) 是一个错误而不是
 比静默无操作。您自己编写到本机配置中的组件是
 仍能正常拍摄。要更改插件的组件，请在上游更改它，或者
-运行 `agentsync plugin disable <id>` 以停止投影。 `reconcile` 拒绝
+运行 `agent-assistant plugin disable <id>` 以停止投影。 `reconcile` 拒绝
 `[w]rite-back` 出于同样的原因 - 使用 `[o]verride` 恢复
 插件的版本。
 
 **插件是一种特殊情况。** `plugin` 组件（Claude 和 Codex）读取
 代理安装的插件及其市场，并将每个插件重新提取到
-agentsync 缓存，固定清单 SHA — 产生相同的工件 `marketplace
+agent-assistant 缓存，固定清单 SHA — 产生相同的工件 `marketplace
 add` + `plugin add`。因为它重新获取，所以真正的插件导入（不是
 `--dry-run`) 需要网络访问。插件的市场是从
-首先是agentsync自己的注册市场，然后是代理的本机配置。一个
+首先是agent-assistant自己的注册市场，然后是代理的本机配置。一个
 其市场未在两者中注册的插件 - 例如来自
 Claude 的内置 `claude-plugins-official`（未出现在
 `extraKnownMarketplaces`) 在您注册之前 — 被报告并
-跳过；使用 `agentsync marketplace add <source>` 注册并重新导入。
+跳过；使用 `agent-assistant marketplace add <source>` 注册并重新导入。
 
 导入的插件**不会投影回其来源的代理**，除非
 你要求它。该代理已安装插件，并且应用永远不会禁用
@@ -243,7 +243,7 @@ Claude 的内置 `claude-plugins-official`（未出现在
 **导入项目的本机配置。** `import <agent> --scope project`
 （可选 `--project <path>`）读取代理的*本机项目范围*配置
 （例如 `<root>/.claude/`）并将其捕获到项目源代码树中
-`<root>/.agentsync/` 而不是您的用户 `~/.agentsync/`。它播种中央国家
+`<root>/.agent-assistant/` 而不是您的用户 `~/.agent-assistant/`。它播种中央国家
 与项目范围+根，所以下一个应用不会将这些文件视为
 外来碰撞。插件被排除：命名的 `import claude:plugin:<name>
 --scope project` 错误和批量 `import claude:plugin --scope project`
@@ -251,8 +251,8 @@ Claude 的内置 `claude-plugins-official`（未出现在
 
 在已填充的计算机上，**第一个**应用将看到预先存在的本机文件
 没有写入并将它们视为 `foreign-collision`：它支持每个
-`~/.agentsync/.state/backups/<timestamp>/` *在*写入之前。什么都没有丢失。
-首先预览将使用 `agentsync apply --dry-run` 备份哪些文件。
+`~/.agent-assistant/.state/backups/<timestamp>/` *在*写入之前。什么都没有丢失。
+首先预览将使用 `agent-assistant apply --dry-run` 备份哪些文件。
 
 ---
 
@@ -262,19 +262,19 @@ Claude 的内置 `claude-plugins-official`（未出现在
 
 |命令 |当你运行它时|
 |---|---|
-| `agentsync apply` |编辑源代码后 - 将更改推送给代理。 |
-| `agentsync status` | “什么不同步？” — 所有代理的摘要。 |
-| `agentsync diff` | “让我看看究竟发生了什么变化。”秘密已被编辑。 |
-| `agentsync reconcile` |代理编辑其配置 - 合并或覆盖漂移。 |
+| `agent-assistant apply` |编辑源代码后 - 将更改推送给代理。 |
+| `agent-assistant status` | “什么不同步？” — 所有代理的摘要。 |
+| `agent-assistant diff` | “让我看看究竟发生了什么变化。”秘密已被编辑。 |
+| `agent-assistant reconcile` |代理编辑其配置 - 合并或覆盖漂移。 |
 
 代理在您手下编辑文件后的典型会话：
 
 
 
 ```bash
-agentsync status              # spot the drift
-agentsync diff                # inspect it (resolved secrets are masked)
-agentsync reconcile           # interactively resolve
+agent-assistant status              # spot the drift
+agent-assistant diff                # inspect it (resolved secrets are masked)
+agent-assistant reconcile           # interactively resolve
 ```
 
 
@@ -293,7 +293,7 @@ agentsync reconcile           # interactively resolve
 
 - **`w`** 将目标编辑采用到源中（以及所有的 `W`）。
 - **`o`** 重新强加源，放弃编辑（`O` 全部）。
-- **`i`** 停止跟踪此路径（将其添加到 `~/.agentsync/ignore.toml`）。
+- **`i`** 停止跟踪此路径（将其添加到 `~/.agent-assistant/ignore.toml`）。
 - **`s`/`q`** 跳过/退出。
 
 编写脚本吗？ `--auto-writeback`、`--auto-override` 或 `--auto-safe`（仅
@@ -306,10 +306,10 @@ agentsync reconcile           # interactively resolve
 `apply` 可以将每个用户范围目标目录（`~/.claude`、`~/.codex`、...）保留在
 它**自己的仅限本地 git 存储库**，在每次应用后记录检查点提交
 在那里更改托管文件。 **即使是第一次应用也是可恢复的：**之前
-apply 会覆盖目录，agentsync 会记录 **pre-apply benchmark** 提交
+apply 会覆盖目录，agent-assistant 会记录 **pre-apply benchmark** 提交
 它要管理的文件的先前内容，因此应用检查点的父级
 是真正的预申请状态——不存在“第一次申请无法撤消”的间隙。
-预先存在的文件agentsync**没有**写入（代理的凭据、对话
+预先存在的文件agent-assistant**没有**写入（代理的凭据、对话
 转录本，您自己的草稿文件）被故意排除在版本控制之外
 历史，所以它永远不会成为你的秘密的持久副本——它们是未被追踪的，所以
 无论如何，恢复不会影响它们。另一方面：此类文件被**保留，而不是
@@ -320,9 +320,9 @@ apply 会覆盖目录，agentsync 会记录 **pre-apply benchmark** 提交
 
 
 ```bash
-agentsync revert claude              # undo the most recent apply to ~/.claude
-agentsync revert claude --to HEAD~3  # roll back to an older checkpoint
-agentsync revert --all --dry-run     # preview reverting every managed dir
+agent-assistant revert claude              # undo the most recent apply to ~/.claude
+agent-assistant revert claude --to HEAD~3  # roll back to an older checkpoint
+agent-assistant revert --all --dry-run     # preview reverting every managed dir
 ```
 
 
@@ -338,11 +338,11 @@ agentsync revert --all --dry-run     # preview reverting every managed dir
 调用恢复；在极少数情况下，回滚中途失败（例如磁盘已满），
 错误命名快照提交和预恢复检查点，以便您可以恢复。
 您放入目录中的任何**未跟踪的文件**（以及 gitignored 文件）都**留下
-未触及** - 恢复仅倒回文件 agentsync 本身的版本，因此您自己的版本
+未触及** - 恢复仅倒回文件 agent-assistant 本身的版本，因此您自己的版本
 暂存文件永远不会被删除。 `revert --dry-run` 注释此类文件何时
 存在。如果您稍后将自己的 git 存储库克隆到*内部*托管目录（例如
 `~/.claude/skills/.git`)，恢复拒绝对您的存储库签出进行硬重置
-文件：命名代理 (`agentsync revert claude`) **错误**，而 `--all`
+文件：命名代理 (`agent-assistant revert claude`) **错误**，而 `--all`
 **跳过该目录**并发出警告并继续其余部分。 （严格遵循
 调用 — 没有 `--strict` 标志。）它只移动*目的地*，所以之后它会提醒您
 **在下一个 `apply` 重新渲染之前进行协调**（或修复规范源）
@@ -350,15 +350,15 @@ agentsync revert --all --dry-run     # preview reverting every managed dir
 
 第一个应用于未跟踪的目录**在初始化存储库之前**询问**
 （选择退出）；当您同意时，它会采用预申请基线，因此首先申请
-也被覆盖了。回答一次，它就会被记住在 `agentsync.toml` 中：
+也被覆盖了。回答一次，它就会被记住在 `agent-assistant.toml` 中：
 
 
 
 ```toml
 [destination_directory_git_backup]
 mode = "on"          # "prompt" (default) | "on" | "off"
-# author_name  = "agentsync"      # optional commit-identity overrides
-# author_email = "agentsync@localhost"
+# author_name  = "agent-assistant"      # optional commit-identity overrides
+# author_email = "agent-assistant@localhost"
 ```
 
 
@@ -370,7 +370,7 @@ mode = "on"          # "prompt" (default) | "on" | "off"
 无效值被默默忽略，只有 `doctor` 对此发出警告。）
 
 `apply --no-git-backup` 跳过一次运行（CI/脚本）而不触及
-config 和 `agentsync doctor` 显示当前模式和每个目录的状态。
+config 和 `agent-assistant doctor` 显示当前模式和每个目录的状态。
 
 单位是**目录**，而不是代理：每个代理的配置目录加上任何
 它写入的共享跨代理目录（例如 `~/.agents/skills`，Codex 和几个
@@ -383,28 +383,28 @@ config 和 `agentsync doctor` 显示当前模式和每个目录的状态。
 这些存储库**从未被推送**。他们版本的渲染文件包含秘密
 解析为**明文**（与规范源不同，它保留 `${secret:…}`
 参考文献），这样历史就可以保守秘密——这很好，因为它
-保持本地化。你提交并推送的东西仍然是`~/.agentsync/`，参考文献
+保持本地化。你提交并推送的东西仍然是`~/.agent-assistant/`，参考文献
 仅。您已经保存在自己的 git 下的目标目录（例如 `~/.claude` 在
 dotfiles repo）被检测到并且保持不变。 (`~/.claude.json`，直接写
-在 `$HOME` 中，没有版本控制 — agentsync 永远不会在 `$HOME` 处初始化存储库；它保留了
+在 `$HOME` 中，没有版本控制 — agent-assistant 永远不会在 `$HOME` 处初始化存储库；它保留了
 现有的`.state/backups`安全网。）
 
 ---
 
 ## 构建你的配置
 
-`~/.agentsync/` 只是文件。使用 CLI 或在 `$EDITOR` 中编辑它们 - 两者都是
+`~/.agent-assistant/` 只是文件。使用 CLI 或在 `$EDITOR` 中编辑它们 - 两者都是
 一流的。布局：
 
 
 
 ```
-~/.agentsync/
-├── agentsync.toml            # agents, update defaults, secrets backend, [memory] banner, [destination_directory_git_backup]
+~/.agent-assistant/
+├── agent-assistant.toml            # agents, update defaults, secrets backend, [memory] banner, [destination_directory_git_backup]
 ├── mcp/<server>.toml         # one MCP server per file
 ├── lsp/<server>.toml         # one LSP server per file
 ├── subagents/<name>.md       # one subagent per file (NOT `agents/` — that
-│                             #   word names the harness registry in agentsync.toml)
+│                             #   word names the harness registry in agent-assistant.toml)
 ├── commands/<name>.md        # one slash command per file
 ├── hooks/<event>.toml        # one hook per file
 ├── marketplaces/<name>.toml  # one marketplace per file (its `head_sha`/`name`
@@ -421,12 +421,12 @@ dotfiles repo）被检测到并且保持不变。 (`~/.claude.json`，直接写
 
 
 
-存储库 `<root>/.agentsync/` 处的 **项目源代码树** 具有 *相同*
-磁盘布局（由 `agentsync init --scope project` 创建） — `agentsync.toml`
+存储库 `<root>/.agent-assistant/` 处的 **项目源代码树** 具有 *相同*
+磁盘布局（由 `agent-assistant init --scope project` 创建） — `agent-assistant.toml`
 加 `mcp/`、`lsp/`、`subagents/`、`commands/`、`hooks/`、`memory/` （
 `fragments/`）、`skills/`、`plugins/` 和 `secrets/`。唯一的区别是：它有
-**无 `.state/`** — 在 `~/.agentsync/.state/` 下集中应用记录状态，
-由项目根键控。将 `.agentsync/` 树提交到存储库以共享项目
+**无 `.state/`** — 在 `~/.agent-assistant/.state/` 下集中应用记录状态，
+由项目根键控。将 `.agent-assistant/` 树提交到存储库以共享项目
 与协作者的代理配置。请参阅[项目本地配置](#project-local-config)。
 
 ### 代理
@@ -434,17 +434,17 @@ dotfiles repo）被检测到并且保持不变。 (`~/.claude.json`，直接写
 
 
 ```bash
-agentsync agent add claude        # register
-agentsync agent list              # see registry + enabled state
-agentsync agent list --all        # every supported agent (registered or not)
-agentsync agent disable opencode  # stop applying to it (keeps source)
-agentsync agent disable opencode --purge   # also remove what it wrote
+agent-assistant agent add claude        # register
+agent-assistant agent list              # see registry + enabled state
+agent-assistant agent list --all        # every supported agent (registered or not)
+agent-assistant agent disable opencode  # stop applying to it (keeps source)
+agent-assistant agent disable opencode --purge   # also remove what it wrote
 ```
 
 
 
 每个代理命令还需要 `--scope project` / `--project <path>` 来管理
-`<root>/.agentsync/agentsync.toml` 中的 **项目自己的** `[agents]` 声明
+`<root>/.agent-assistant/agent-assistant.toml` 中的 **项目自己的** `[agents]` 声明
 而不是用户注册表 - 项目范围仅呈现给声明的代理
 那里（请参阅[项目本地配置](#project-local-config)）。在项目范围内，
 `disable --purge` 仅删除该项目的渲染文件；在用户范围内，
@@ -453,7 +453,7 @@ agentsync agent disable opencode --purge   # also remove what it wrote
 
 > 所有九个深度适配器（`claude`、`opencode`、`codex`、`cursor`、`gemini`、
 > `continue`、`windsurf`、`roo`、`cline`）加上 22 个广度层代理
-> `agent add` — 运行 `agentsync agent list --all` 获取完整集，或查看
+> `agent add` — 运行 `agent-assistant agent list --all` 获取完整集，或查看
 > [能力矩阵](capability-matrix.md)。
 
 ### MCP 服务器
@@ -462,20 +462,20 @@ agentsync agent disable opencode --purge   # also remove what it wrote
 
 ```bash
 # stdio transport
-agentsync mcp add github \
+agent-assistant mcp add github \
   --command npx \
   --args "-y,@modelcontextprotocol/server-github" \
   --env "GITHUB_TOKEN=\${secret:github.token}"
 
 # http/sse transport
-agentsync mcp add linear --type http --url https://mcp.linear.app/sse
+agent-assistant mcp add linear --type http --url https://mcp.linear.app/sse
 
 # limit fan-out to specific agents
-agentsync mcp add company-api --command npx --args "-y,@company/mcp" \
+agent-assistant mcp add company-api --command npx --args "-y,@company/mcp" \
   --agents "claude,opencode"
 
-agentsync mcp list
-agentsync mcp remove github
+agent-assistant mcp list
+agent-assistant mcp remove github
 ```
 
 
@@ -492,7 +492,7 @@ agentsync mcp remove github
 
 
 ```markdown
-<!-- ~/.agentsync/memory/AGENTS.md -->
+<!-- ~/.agent-assistant/memory/AGENTS.md -->
 # Coding conventions
 
 @import ./fragments/style.md
@@ -501,15 +501,15 @@ agentsync mcp remove github
 
 
 
-碎片**双向往返**。在 `apply` 上，agentsync 包装每个内联
+碎片**双向往返**。在 `apply` 上，agent-assistant 包装每个内联
 原生文件中 HTML 注释边界标记中的片段：
 
 
 
 ```markdown
-<!-- agentsync:fragment style.md -->
+<!-- agent-assistant:fragment style.md -->
 Be concise.
-<!-- /agentsync:fragment style.md -->
+<!-- /agent-assistant:fragment style.md -->
 ```
 
 
@@ -519,25 +519,25 @@ Be concise.
 结构被保留（编辑永远不会平铺到 `AGENTS.md` 中）。的
 标记读取为元数据，而不是指令。如果标记缺失（a
 其自己的文本包含标记令牌的片段会禁用它们）或者是
-手工破坏成不平衡/模糊状态，agentsync 拒绝回写
+手工破坏成不平衡/模糊状态，agent-assistant 拒绝回写
 而不是猜测；漂移仍然显示在 `status`/`diff` 中，你将其折叠到
 `memory/` 手动。
 
 ### 在 macOS 客户端中管理规则
 
 桌面规则工作台将规范内存视为规则母模板。
-选择全局范围 (`~/.agentsync/memory/AGENTS.md`) 或导入项目的
+选择全局范围 (`~/.agent-assistant/memory/AGENTS.md`) 或导入项目的
 范围，选择目标Agent，保存母规则，然后预览
 同步。预览显示每个本地目的地及其漂移等级。
 
 如果本机规则具有母模板中没有的编辑，则同步
 停止。查看差异并选择一种明确的解决方案：导入本机
 规则到母模板中进行审核，或者备份下的原生文件
-`~/.agentsync/.state/backups/` 并覆盖它。不支持的代理/作用域对
+`~/.agent-assistant/.state/backups/` 并覆盖它。不支持的代理/作用域对
 不能强迫；取消选择它们或单独管理该本机功能。
 
 项目视图在中注册本地路径
-`~/.agentsync/.state/agent-assistant/projects.json`；单独导入写入
+`~/.agent-assistant/.state/agent-assistant/projects.json`；单独导入写入
 项目中没有任何内容。它使用经过验证的方法发现现有规则文件
 适配器路径。相同的文件产生确定性的母规则候选。
 当它们不同时，可选分析操作将使用已安装的 Codex CLI
@@ -545,13 +545,13 @@ Be concise.
 建议在同步任何代理文件之前。
 
 **托管横幅。** 每个渲染的内存文件都前面加上一个简短的
-agentsync 通知 — 命名文件的块引用（例如 `CLAUDE.md`）并指向
-在 `.agentsync/memory/AGENTS.md` + `agentsync apply` 处编辑。它是由
-agentsync，**不**存储在您的规范 `memory/AGENTS.md` 中：它包含在
-`<!-- agentsync:managed memory-banner -->` 标记，已去除
+agent-assistant 通知 — 命名文件的块引用（例如 `CLAUDE.md`）并指向
+在 `.agent-assistant/memory/AGENTS.md` + `agent-assistant apply` 处编辑。它是由
+agent-assistant，**不**存储在您的规范 `memory/AGENTS.md` 中：它包含在
+`<!-- agent-assistant:managed memory-banner -->` 标记，已去除
 `import`/`reconcile`，并重新渲染每个应用 - 所以它永远不会复合
 （静态）永远不会显示为漂移。默认情况下它是打开的；选择退出
-`agentsync.toml` 中的 `[memory]` 表：
+`agent-assistant.toml` 中的 `[memory]` 表：
 
 
 
@@ -562,24 +562,24 @@ banner = false
 
 
 
-`agentsync:managed` 标记是**保留** — 如果您的 `memory/AGENTS.md` 或
-片段包含它，agentsync 错误并要求您删除它（所以它不能
-与横幅碰撞）。反之亦然：捕获仅剥离agentsync的
+`agent-assistant:managed` 标记是**保留** — 如果您的 `memory/AGENTS.md` 或
+片段包含它，agent-assistant 错误并要求您删除它（所以它不能
+与横幅碰撞）。反之亦然：捕获仅剥离agent-assistant的
 自己的横幅，因此您保留的任何其他内容永远不会被删除。
 
 ### 市场和插件——扇出回报
 
-这就是agentsync 赖以生存的地方。添加市场，安装插件一次，
+这就是agent-assistant 赖以生存的地方。添加市场，安装插件一次，
 每个启用的代理都会获得它理解的组件：
 
 
 
 ```bash
-agentsync marketplace add github:anthropics/claude-plugins-official
-agentsync plugin add atlassian@anthropic
+agent-assistant marketplace add github:anthropics/claude-plugins-official
+agent-assistant plugin add atlassian@anthropic
 
-agentsync plugin outdated  # fetch from the network (refresh cache, show bumps)
-agentsync plugin upgrade --all   # re-pin every pending bump and re-apply
+agent-assistant plugin outdated  # fetch from the network (refresh cache, show bumps)
+agent-assistant plugin upgrade --all   # re-pin every pending bump and re-apply
 ```
 
 
@@ -632,15 +632,15 @@ reason, kind}`）。 `kind` 是 `"reduced"` 或 `"dropped"` — 显式
 
 
 ```bash
-agentsync plugin explain atlassian@anthropic                   # one plugin
-agentsync plugin explain atlassian@anthropic superpowers@obra  # space-separated
-agentsync plugin explain --all                                 # every installed plugin
-agentsync plugin explain atlassian@anthropic --json            # machine-readable
+agent-assistant plugin explain atlassian@anthropic                   # one plugin
+agent-assistant plugin explain atlassian@anthropic superpowers@obra  # space-separated
+agent-assistant plugin explain --all                                 # every installed plugin
+agent-assistant plugin explain atlassian@anthropic --json            # machine-readable
 ```
 
 
 
-(`agentsync plugin list` 打印已安装的 ids。顶级 `explain` 名称
+(`agent-assistant plugin list` 打印已安装的 ids。顶级 `explain` 名称
 回答了另一个问题 - 请参阅[此文件来自哪里？](#where-did-this-file-come-from)。）
 
 #### 插件组件由其插件命名
@@ -658,16 +658,16 @@ agentsync plugin explain atlassian@anthropic --json            # machine-readabl
 发布同名组件的插件会在一个路径写入两个文件。那
 不是假设的：`feature-dev` 和 `pr-review-toolkit` — 均为官方股票
 插件 — 每艘船 `agents/code-reviewer.md`，以及在命名空间之前
-`agentsync apply` 失败并且没有出路，因为这两个文件都不是您可以重命名的。
+`agent-assistant apply` 失败并且没有出路，因为这两个文件都不是您可以重命名的。
 Claude Code 本身也达到了同样的目的，将插件的代理寻址为
-`plugin:agent`； agentsync 使用连字符，因为冒号在
+`plugin:agent`； agent-assistant 使用连字符，因为冒号在
 子代理 `name`（或 Windows 上的文件名）。
 
 **您自己编写的组件永远不会重命名。**您自己编写的任何组件
-`~/.agentsync/subagents/`、`skills/` 或 `commands/` 保留您指定的名称，
+`~/.agent-assistant/subagents/`、`skills/` 或 `commands/` 保留您指定的名称，
 即使已安装的插件附带了同名的插件。在极少数情况下
 插件的*派生*名称落在您的其中一个上（`feature-dev` 运输
-`code-reviewer` 与您自己的 `feature-dev-code-reviewer`），agentsync 是这么说的
+`code-reviewer` 与您自己的 `feature-dev-code-reviewer`），agent-assistant 是这么说的
 并列出双方的名字，而不是选出胜利者。 MCP 和 LSP 服务器也保留它们的 id：两个来源声称一个
 服务器 ID 被拒绝而不是分开重命名，因为重新指向受信任的服务器
 服务器端点是劫持，而不是命名冲突。
@@ -695,22 +695,22 @@ native_agents = ["claude"]   # agents that install it THEMSELVES — do not proj
 
 `native_agents` 是关于世界的陈述而不是偏好。当
 代理自己的插件管理器已经安装了一个插件 - 您运行了 `/plugin install`
-在 Claude 代码中 - agentsync 不得将该插件的组件也投影到
+在 Claude 代码中 - agent-assistant 不得将该插件的组件也投影到
 该特工的独立路径，或者您获得每种技能、子特工和
-命令，每个钩子都会触发两次。 agentsync永远不会禁用内部插件
+命令，每个钩子都会触发两次。 agent-assistant永远不会禁用内部插件
 另一个工具的插件管理器（参见 [architecture.md § PluginIngester
 （只读）]（architecture.md#pluginingester-read-only）），所以唯一的方法
 避免重复就是不要在那里投影。
 
 **`import` 询问每个插件。** 从代理中导入插件意味着，通过
-定义，代理已安装它，因此 `agentsync import claude:plugin`
+定义，代理已安装它，因此 `agent-assistant import claude:plugin`
 停止并提供延期：
 
 
 
 ```
 ℹ INFO   claude already installs the plugin "feature-dev".
-         agentsync can leave those components to claude, or project its own copy alongside them.
+         agent-assistant can leave those components to claude, or project its own copy alongside them.
   Let claude keep serving this plugin? [Y]es / [n]o, project it there too:
 ```
 
@@ -720,7 +720,7 @@ native_agents = ["claude"]   # agents that install it THEMSELVES — do not proj
 本身；每个其他启用的代理仍然得到扇出 - 这就是整体
 导入它的点。
 
-拒绝是一个真正的选择，agentsync 说明了它的成本：
+拒绝是一个真正的选择，agent-assistant 说明了它的成本：
 
 
 
@@ -728,7 +728,7 @@ native_agents = ["claude"]   # agents that install it THEMSELVES — do not proj
 ⚠ WARN   this will DUPLICATE the plugin "feature-dev"'s content in your claude
          harness — every skill, subagent and command it ships will appear twice,
          and its hooks will fire twice. Disable or uninstall "feature-dev" in
-         claude now that agentsync is managing it.
+         claude now that agent-assistant is managing it.
 ```
 
 
@@ -746,7 +746,7 @@ native_agents = ["claude"]   # agents that install it THEMSELVES — do not proj
 询问并且信息行这样说：脚本化导入不得默默地产生两个
 的一切。
 
-要将插件完全移交给agentsync，请在agent中卸载它
+要将插件完全移交给agent-assistant，请在agent中卸载它
 （克劳德代码中的`/plugin uninstall`）并从`native_agents`中删除该代理。
 接下来的应用将在那里投影组件。与代理本人无关
 无论哪种方式都会影响配置 - 延迟完全存在于您的规范中
@@ -756,7 +756,7 @@ native_agents = ["claude"]   # agents that install it THEMSELVES — do not proj
 两个密钥都可以在重新安装和重新导入时保持不变（问题#140），因此
 缩小的允许名单或采用的插件永远不会默默重置。
 
-因为 apply 的计划从不读取目的地，所以 agentsync 无法注意到
+因为 apply 的计划从不读取目的地，所以 agent-assistant 无法注意到
 声明后本地安装的插件。 `status` 和 `doctor` 确实阅读
 它，并在代理中安装插件*并*投射到那里时发出警告。下
 `--agents`，该检查遵循您选择的代理 - 因此缩小了运行名称
@@ -769,7 +769,7 @@ native_agents = ["claude"]   # agents that install it THEMSELVES — do not proj
 渲染每个*启用的*代理并且**不**尊重插件的`agents` /
 `native_agents`。因此，它可以因代理的损失而拒绝升级
 这个插件从未被预测到。它错误地走向衰落，而不是走向
-升级；运行 `agentsync plugin explain <id>` 查看实际有哪些代理
+升级；运行 `agent-assistant plugin explain <id>` 查看实际有哪些代理
 接收插件，如果受影响的插件不存在，则在没有 `--lossless` 的情况下重新运行
 其中。检查根本无法评估的碰撞也被排除在外，但是
 单独报道——拒绝并不是针对目标和放弃旗帜
@@ -794,21 +794,21 @@ GITHUB_TOKEN = "${secret:github.token}"
 
 首先，创建一个年龄密钥对。保险库对**收件人**进行了加密
 （公钥——安全提交）；解密需要**身份**（私钥-
-每台机器）。 agentsync 嵌入年龄，但生成密钥使用 `age-keygen`
+每台机器）。 agent-assistant 嵌入年龄，但生成密钥使用 `age-keygen`
 CLI (`brew install age`, `apt install age`, …):
 
 
 
 ```bash
-mkdir -p ~/.config/agentsync
-age-keygen -o ~/.config/agentsync/age.key   # prints "Public key: age1…" to stderr
-chmod 600 ~/.config/agentsync/age.key        # agentsync refuses a group/other-readable identity
+mkdir -p ~/.config/agent-assistant
+age-keygen -o ~/.config/agent-assistant/age.key   # prints "Public key: age1…" to stderr
+chmod 600 ~/.config/agent-assistant/age.key        # agent-assistant refuses a group/other-readable identity
 ```
 
 
 
-然后将 `agentsync.toml` 指向它 — `recipient` 是 `age1…` 公钥
-`age-keygen` 打印（agentsync 加密到单个 X25519 收件人，因此使用
+然后将 `agent-assistant.toml` 指向它 — `recipient` 是 `age1…` 公钥
+`age-keygen` 打印（agent-assistant 加密到单个 X25519 收件人，因此使用
 Age-keygen 密钥，而不是 SSH 密钥）：
 
 
@@ -817,7 +817,7 @@ Age-keygen 密钥，而不是 SSH 密钥）：
 [secrets]
 backend       = "age"
 recipient     = "age1…"
-identity_file = "${env:HOME}/.config/agentsync/age.key"
+identity_file = "${env:HOME}/.config/agent-assistant/age.key"
 ```
 
 
@@ -827,10 +827,10 @@ identity_file = "${env:HOME}/.config/agentsync/age.key"
 
 
 ```bash
-agentsync secret set github.token --stdin    # from stdin (best for scripts / 1Password CLI)
-agentsync secret set github.token            # interactive prompt, echo off
-agentsync secret edit                        # open the whole vault in $EDITOR
-agentsync secret get github.token            # read one back (to verify)
+agent-assistant secret set github.token --stdin    # from stdin (best for scripts / 1Password CLI)
+agent-assistant secret set github.token            # interactive prompt, echo off
+agent-assistant secret edit                        # open the whole vault in $EDITOR
+agent-assistant secret get github.token            # read one back (to verify)
 ```
 
 
@@ -842,41 +842,41 @@ agentsync secret get github.token            # read one back (to verify)
 
 `${secret:…}` 在应用时解析并写入本机配置； `${env:…}`
 从环境中提取。解析的值**永远**不会被捕获回
-你的源代码 - `agentsync diff` 甚至对其进行了编辑，这样管道差异就不会泄漏它。
+你的源代码 - `agent-assistant diff` 甚至对其进行了编辑，这样管道差异就不会泄漏它。
 
 > ### ⚠ 备份您的年龄密钥
 > 秘密被加密到年龄**接收者**（公钥 - 可以安全提交）。
 > 解密需要**身份**文件（私钥），该文件是每台机器的。
-> **agentsync 不会为您备份。** 丢失它，您将无法访问所有内容
+> **agent-assistant 不会为您备份。** 丢失它，您将无法访问所有内容
 > 加密的秘密。将其存放在 1Password 安全注释或您的机器设置存储库中。
 
 ### 项目本地配置
 
-存储库可以携带自己的**项目源代码树** - 位于以下位置的 `.agentsync/` 目录
-它的根目录，与您的用户 `~/.agentsync/` 具有相同的布局。承诺分享
+存储库可以携带自己的**项目源代码树** - 位于以下位置的 `.agent-assistant/` 目录
+它的根目录，与您的用户 `~/.agent-assistant/` 具有相同的布局。承诺分享
 项目与合作者的代理配置。用以下方式搭建脚手架：
 
 
 
 ```bash
 cd ~/code/myrepo
-agentsync init --scope project        # creates ./.agentsync/
+agent-assistant init --scope project        # creates ./.agent-assistant/
 # or target another path explicitly (implies project scope):
-agentsync init --project ~/code/myrepo
+agent-assistant init --project ~/code/myrepo
 ```
 
 
 
-写为 `<root>/.agentsync/agentsync.toml` 加 `mcp/`, `lsp/`, `skills/`,
+写为 `<root>/.agent-assistant/agent-assistant.toml` 加 `mcp/`, `lsp/`, `skills/`,
 `subagents/`、`commands/`、`hooks/`、`memory/`、`plugins/` 和 `secrets/` —
 与用户树相同的文件，减去 `.state/` （在下集中应用记录状态
-`~/.agentsync/.state/`，由项目根键入）。在中编写项目的配置
+`~/.agent-assistant/.state/`，由项目根键入）。在中编写项目的配置
 这棵树：
 
 
 
 ```toml
-# myrepo/.agentsync/agentsync.toml
+# myrepo/.agent-assistant/agent-assistant.toml
 [agents]
 claude = { enabled = true }       # the agents THIS project renders to —
                                   # required; user-scope agents are never
@@ -891,9 +891,9 @@ claude = { enabled = true }       # the agents THIS project renders to —
 
 
 ```bash
-agentsync agent add claude --scope project     # or --project <path>
-agentsync agent list --scope project
-agentsync agent disable claude --scope project
+agent-assistant agent add claude --scope project     # or --project <path>
+agent-assistant agent list --scope project
+agent-assistant agent disable claude --scope project
 ```
 
 
@@ -901,7 +901,7 @@ agentsync agent disable claude --scope project
 
 
 ```toml
-# myrepo/.agentsync/mcp/company-api.toml — same format as a user-scope mcp file
+# myrepo/.agent-assistant/mcp/company-api.toml — same format as a user-scope mcp file
 [server]
 type    = "stdio"
 command = "npx"
@@ -913,14 +913,14 @@ args    = ["-y", "@company/mcp"]
 
 
 ```toml
-# myrepo/.agentsync/plugins/screenshot.toml — turn off a user-level plugin here
+# myrepo/.agent-assistant/plugins/screenshot.toml — turn off a user-level plugin here
 [plugin]
 disabled = true
 ```
 
 
 
-直接在 `<root>/.agentsync/memory/AGENTS.md` 中创作项目内存（撰写
+直接在 `<root>/.agent-assistant/memory/AGENTS.md` 中创作项目内存（撰写
 它来自 `fragments/`，就像用户树一样）。
 
 项目树**覆盖**到您的用户规范上：项目条目
@@ -929,7 +929,7 @@ disabled = true
 **权威** - 项目范围仅呈现给项目本身的代理
 声明，绝不是您的用户范围代理。一个没有声明任何内容的项目是一个困难的项目
 每个范围感知渲染路径上的错误 - `apply`/`status`/`diff`/`reconcile`/
-`plugin upgrade --all`/`check`（运行 `agentsync agent add <name> --scope project` 到
+`plugin upgrade --all`/`check`（运行 `agent-assistant agent add <name> --scope project` 到
 修复）； `import --scope project` 在声明任何代理之前仍然有效，因此
 您可以首先从本机配置引导树。
 
@@ -940,7 +940,7 @@ disabled = true
 
 ```bash
 cd ~/code/myrepo
-agentsync apply --scope project   # walks up from cwd to the .agentsync/ tree
+agent-assistant apply --scope project   # walks up from cwd to the .agent-assistant/ tree
 ls .mcp.json                      # project-scope MCP servers landed (repo root)
 ```
 
@@ -949,15 +949,15 @@ ls .mcp.json                      # project-scope MCP servers landed (repo root)
 命令默认为**用户**范围。项目范围永远不会自动应用：通过
 `--scope project`（从cwd向上走找到树）或`--project <path>`
 （`--scope user` 与 `--project` 一起是一个错误）。如果您运行命令
-项目树*内部*没有范围，agentsync **提示**您选择
+项目树*内部*没有范围，agent-assistant **提示**您选择
 项目与用户；在非交互式 shell 中 — 或者使用全局 `--no-input`
 flag——它是错误而不是猜测。 `--scope project` 没有找到树（并且
-`--project` 在没有 `.agentsync/` 树的路径上）是一个指向您的硬错误
-在 `agentsync init --scope project` - 它永远不会默默地回退到用户范围。
+`--project` 在没有 `.agent-assistant/` 树的路径上）是一个指向您的硬错误
+在 `agent-assistant init --scope project` - 它永远不会默默地回退到用户范围。
 
-> **从旧的单文件标记升级？** 已退役的 `.agentsync.toml`
-> 不再读取存储库根目录处的标记 — agentsync 错误并告诉您运行
-> `agentsync init --scope project` 并将设置移至 `.agentsync/`
+> **从旧的单文件标记升级？** 已退役的 `.agent-assistant.toml`
+> 不再读取存储库根目录处的标记 — agent-assistant 错误并告诉您运行
+> `agent-assistant init --scope project` 并将设置移至 `.agent-assistant/`
 > 树。
 
 ---
@@ -972,10 +972,10 @@ flag——它是错误而不是猜测。 `--scope project` 没有找到树（并
 
 
 ```bash
-agentsync plugin outdated                      # refresh cache + show pending bumps
-agentsync plugin upgrade --all                 # re-pin every pending bump, then re-apply
-agentsync plugin upgrade --all --lossless      # same, skipping bumps that would lose translation
-agentsync plugin upgrade atlassian             # re-fetch one plugin, then re-apply
+agent-assistant plugin outdated                      # refresh cache + show pending bumps
+agent-assistant plugin upgrade --all                 # re-pin every pending bump, then re-apply
+agent-assistant plugin upgrade --all --lossless      # same, skipping bumps that would lose translation
+agent-assistant plugin upgrade atlassian             # re-fetch one plugin, then re-apply
 ```
 
 
@@ -993,8 +993,8 @@ upgrade`、`marketplace add`、`import <agent>:plugin` 和 `init <git-url>` 全�
 > cron 行结束：裸 `update` → `plugin outdated`、`--apply` → `plugin upgrade
 > --all`、`--apply --auto-safe` → `plugin upgrade --all --lossless`。
 
-想要每晚焕然一新吗？ agentsync 不提供守护进程 — 线
-`agentsync plugin upgrade --all --lossless` 进入你自己的 cron/launchd/
+想要每晚焕然一新吗？ agent-assistant 不提供守护进程 — 线
+`agent-assistant plugin upgrade --all --lossless` 进入你自己的 cron/launchd/
 systemd / 任务计划程序。
 
 ---
@@ -1007,10 +1007,10 @@ systemd / 任务计划程序。
 
 
 ```bash
-agentsync explain ~/.claude/agents/reviewer.md          # a whole file
-agentsync explain ~/.claude.json#/mcpServers/github     # one merged key
-agentsync explain ~/.claude.json --pointer /mcpServers/github   # same, unambiguous
-agentsync explain ~/.claude.json --json                 # machine-readable
+agent-assistant explain ~/.claude/agents/reviewer.md          # a whole file
+agent-assistant explain ~/.claude.json#/mcpServers/github     # one merged key
+agent-assistant explain ~/.claude.json --pointer /mcpServers/github   # same, unambiguous
+agent-assistant explain ~/.claude.json --json                 # machine-readable
 ```
 
 
@@ -1028,7 +1028,7 @@ key merge) — 分类器自己的词汇表中的**漂移类**，并且
 - **它仅打印元数据。**没有键值，没有漂移片段，没有文件
   内容。这就是让它用**上锁的秘密金库**来回答的原因，其中
   `diff` 必须关闭失败，而不是打印它无法编辑的明文。想要
-  内容？那是`agentsync diff <path>`。
+  内容？那是`agent-assistant diff <path>`。
 - **它重新渲染实时**，如 `diff` — 因此它对于未应用的内容是诚实的
   源树而不是叙述最后的应用。
 - **一条路径可以有多个所有者。** 代理共享目的地（宽度
@@ -1040,13 +1040,13 @@ key merge) — 分类器自己的词汇表中的**漂移类**，并且
 建议最近的管理路径），与 `diff [<path>]` 完全相同。
 
 对于每个插件的翻译覆盖范围——“每个代理可以用这个插件做什么”
-— 使用 [`agentsync plugin explain`](#multi-agent-fan-out) 代替。
+— 使用 [`agent-assistant plugin explain`](#multi-agent-fan-out) 代替。
 
 ---
 
 ## 多代理扇出
 
-并非每个代理都支持每个组件，agentsync 从不假装
+并非每个代理都支持每个组件，agent-assistant 从不假装
 否则。每个组件都标记为 **✓ 原生**、**◐ 投影**（有损，但
 报告），或每个代理 **✗ 跳过**（没有诚实的翻译）。
 
@@ -1068,7 +1068,7 @@ Claude、OpenCode、Codex、Cursor、Gemini CLI、Continue、Windsurf、Roo Code
 qwen、warp、zed、kiro、junie、factory、copilot、crush 等）通过其中之一进行支持
 数据驱动的通用适配器 - 所有人的内存，代理读取 JSON 的 MCP
 代理本机扫描的服务器映射和代理技能（`SKILL.md` 目录）
-技能目录。运行 `agentsync agent list --all` 查看全部；看到
+技能目录。运行 `agent-assistant agent list --all` 查看全部；看到
 每个代理的[能力矩阵 → 广度层](capability-matrix.md#breadth-tier)
 覆盖范围。
 
@@ -1079,13 +1079,13 @@ qwen、warp、zed、kiro、junie、factory、copilot、crush 等）通过其中�
 
 ## 跨机同步
 
-agentsync 故意是单机的。携带 `~/.agentsync/` 穿越
+agent-assistant 故意是单机的。携带 `~/.agent-assistant/` 穿越
 机器，使用 [chezmoi](https://www.chezmoi.io/) （或任何点文件管理器）：
 
 
 
 ```bash
-chezmoi add ~/.agentsync
+chezmoi add ~/.agent-assistant
 ```
 
 加密的机密文件可以安全同步；年龄身份（私钥）是
@@ -1095,11 +1095,11 @@ chezmoi add ~/.agentsync
 
 ## 命令参考
 
-贝塔面。 `agentsync <command> --help` 始终具有权威性。
+贝塔面。 `agent-assistant <command> --help` 始终具有权威性。
 
 | Command | Purpose | Key flags / args |
 |---|---|---|
-| `init [<git-url>]` | Create `~/.agentsync/` (user scope); optionally clone a bootstrap repo. `--scope project` scaffolds a project tree at `<cwd>/.agentsync/` instead; `--project <path>` targets `<path>/.agentsync/` (implies project scope). A git-URL clone is user-scope only. | `--scope --project` |
+| `init [<git-url>]` | Create `~/.agent-assistant/` (user scope); optionally clone a bootstrap repo. `--scope project` scaffolds a project tree at `<cwd>/.agent-assistant/` instead; `--project <path>` targets `<path>/.agent-assistant/` (implies project scope). A git-URL clone is user-scope only. | `--scope --project` |
 | `doctor` | Diagnose setup: PATH, home/state writability, config schema, secrets backend, destination-git-backup mode + per-dir repo status; flags natively-installed plugins missing from source. | |
 | `check` | Validate the **config**: schema lint plus every `${secret:}`/`${env:}` reference resolved. `--scope project`/`--project <path>` lints the project tree against the inherited user secrets backend. Its sibling is `doctor`, which validates the **machine**. (Renamed from `verify` — see [Upgrading](#command-reference).) | `--scope --project` |
 | `governance scan|init|check|capabilities` | Read or initialize the project Baseline/Profile contract used before Agent edits. `scan` is read-only; `init` writes only governance source files; `check` reports missing Profile/docs or capability loss; `capabilities` prints the explicit adapter matrix. | `--scope --project --profile --agents --dry-run --force --json` |
@@ -1111,11 +1111,11 @@ chezmoi add ~/.agentsync
 | `plugin add\|upgrade\|enable\|disable\|remove <id[@marketplace]>` / `list` / `outdated` / `explain` | Manage plugins (the lifecycle subcommands all accept the same `id[@marketplace]` ref `add` accepts; the bare id also works, and a qualifier naming a different marketplace than the one the plugin was installed from is refused). `outdated` **(network)** polls the marketplaces and reports pending bumps — it also writes each marketplace's fetch timestamp + head SHA to state. `upgrade` **(network)** re-fetches one plugin, or with `--all` every plugin with a pending bump, and **re-applies** in both cases; `--lossless` skips an upgrade that would introduce a new translation loss, reporting it. `explain` shows per-agent translation coverage. | `outdated` · `upgrade [<id>] --all --lossless --scope --project` · `explain [<id>...] --all --json` |
 | `secret set\|get\|list\|remove <key>` / `secret edit` | Manage age-encrypted secrets (`list` prints KEYS only; `edit` opens the whole vault, no `<key>`; `set` refuses an empty value unless `--allow-empty`). | `set --stdin` |
 | `apply` | Render source → write agent configs (offline). Git-versions each user-scope destination dir into a local-only repo (opt-out) so a bad apply is revertible. A delete-only run (a component removed from source) reports `removed: N key(s), M file(s)` — key-removals and file-deletes counted distinctly — and a mixed run `applied: X ops, removed: …`, rather than mislabeling itself `up to date`/`applied: 0 ops`; `--dry-run` previews the same removal counts. | `--agents --dry-run --scope --project --no-git-backup` |
-| `revert <agent>` | Roll a destination dir back to a prior apply checkpoint (append-only). Default undoes the most recent apply; prints an out-of-sync notice. `--to` must name one of the dir's own checkpoints (the current one or an ancestor) — anything else is refused. A dir under which a foreign git repo has appeared (or that isn't an agentsync-managed backup) is an **error** when you name the agent, and a **skip with a warning** under `--all` — strictness follows the invocation; there is no `--strict` flag. | `--agents --to --all --dry-run` |
+| `revert <agent>` | Roll a destination dir back to a prior apply checkpoint (append-only). Default undoes the most recent apply; prints an out-of-sync notice. `--to` must name one of the dir's own checkpoints (the current one or an ancestor) — anything else is refused. A dir under which a foreign git repo has appeared (or that isn't an agent-assistant-managed backup) is an **error** when you name the agent, and a **skip with a warning** under `--all` — strictness follows the invocation; there is no `--strict` flag. | `--agents --to --all --dry-run` |
 | `status` | Summarize drift/pending across agents; notes natively-installed plugins not yet in source. Skill directories collapse to one summary row by default (`--verbose` expands them). The formatted report shows `converged` items as `clean` (both mean apply has nothing to do); `--json` keeps the two distinct. `--legend` prints a standalone glossary of all nine drift classification statuses and exits (rejects combination with `--json`/`--exit-code`/`--agents` rather than silently ignoring them). `--exit-code` makes it a CI gate: exit `2` when any drift is detected, `0` when clean. | `--agents --verbose --legend --scope --project --json --exit-code` |
 | `diff [<path>]` | Show pending/drift changes; secrets redacted. `<path>` is a filesystem path; an unmanaged/typo'd path is reported distinctly from a clean one. `--agents` narrows to an agent allowlist (like `status`); `--exit-code` exits `2` when any hunk exists, `0` when clean. | `--agents --scope --project --json --exit-code` |
 | `reconcile` | Interactively merge drift back into source. | `--agents --auto-writeback --auto-override --auto-safe --scope --project` |
-| `import <agent>[:<component>[:<name>]]` | Capture native config into source; drop parts to import a whole component or the agent's full config. Includes `plugin` (Claude), which re-fetches installed plugins + marketplaces **(network)**. `--scope project` reads the agent's *native project-scope* config (e.g. `<root>/.claude/`) and captures it into the project tree `<root>/.agentsync/`, seeding central state with the project scope + root. Plugin import is user-scope only. | `--dry-run --scope --project` |
+| `import <agent>[:<component>[:<name>]]` | Capture native config into source; drop parts to import a whole component or the agent's full config. Includes `plugin` (Claude), which re-fetches installed plugins + marketplaces **(network)**. `--scope project` reads the agent's *native project-scope* config (e.g. `<root>/.claude/`) and captures it into the project tree `<root>/.agent-assistant/`, seeding central state with the project scope + root. Plugin import is user-scope only. | `--dry-run --scope --project` |
 | `explain <path>[#<pointer>]` | Show what produced a destination file (or one merged key): source of record, plugin origin, adapter transform, ownership, drift class, and any `${secret:…}` references. **Metadata only** — never destination content, so it answers even when the secrets vault is locked (where `diff` must fail closed). `--pointer` is the unambiguous alternative to an in-argument `#`. Project scope is inferred when the path lies inside a project tree. | `--pointer --scope --project --json` |
 | `version` | Print version information (alias for `--version`). | |
 
@@ -1177,7 +1177,7 @@ clean (exit `2` 与通用错误退出 `1` 不同，并且不打印额外的内�
 
 |环境变量 |目的|
 |---|---|
-| `AGENTSYNC_HOME` |覆盖 `~/.agentsync/` 位置。 |
+| `AGENT_ASSISTANT_HOME` |覆盖 `~/.agent-assistant/` 位置。 |
 | `AGENTSYNC_ALLOW_SYMLINK_DEST=1` |通过符号链接目标进行写入（例如 chezmoi 管理的文件）。 |
 | `AGENTSYNC_ALLOW_INSECURE_URLS=1` |接受 `http://`/`git://` 插件/市场来源。 |
 | `AGENTSYNC_ALLOW_OFFLINE_VERIFY=1` |让 `check` 仅验证参考 *shape*，跳过解析（没有年龄密钥的 CI）。 |
@@ -1185,7 +1185,7 @@ clean (exit `2` 与通用错误退出 `1` 不同，并且不打印额外的内�
 
 快速点击：
 
-- **`${secret:foo}` 未解决？** `agentsync secret get foo` 确认
+- **`${secret:foo}` 未解决？** `agent-assistant secret get foo` 确认
   密钥存在于解密的保管库中。
 - **`plugin outdated` 无法获取市场？** 使用以下命令对 URL 进行完整性检查
   `git ls-remote`。
@@ -1203,4 +1203,4 @@ clean (exit `2` 与通用错误退出 `1` 不同，并且不打印额外的内�
 - **[SECURITY.md](../SECURITY.md)** — 威胁模型和报告。
 
 在最初的 100 分钟内发现了困难？这正是测试版
-我们想要的反馈 - [提出问题](https://github.com/spxrogers/agentsync/issues)。
+我们想要的反馈 - [提出问题](https://github.com/spxrogers/agent-assistant/issues)。

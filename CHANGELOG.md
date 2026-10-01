@@ -25,7 +25,7 @@
 
 > **关于版本号的说明**
 > `v0.15.0` 及以后是 **Desktop 应用**阶段（Tauri + Rust Core + React），对应本仓库 `main` 分支的持续迭代。
-> `v0.1.0` ~ `v0.14.0` 是**早期 CLI 工具**阶段（Go），记录了 agentsync 从第一行代码成长为支持 30+ Agent 的全功能同步工具的历程。
+> `v0.1.0` ~ `v0.14.0` 是**早期 CLI 工具**阶段（Go），记录了 agent-assistant 从第一行代码成长为支持 30+ Agent 的全功能同步工具的历程。
 
 ---
 
@@ -38,6 +38,8 @@
 - **GitHub Release 下载与双平台自动更新发布链** — macOS ARM64 与 Windows x64 现在通过同一个 Draft Release 原子发布安装包、Tauri 更新签名、`latest.json` 与 SHA-256 清单；默认无需商业平台证书，并可显式切换到 Apple/Windows 完整签名模式。
 
 ### 修复
+
+- **MCP 功能测试不再以握手冒充通过** — 测试按连接、工具发现、功能调用逐层报告；f2c 实际调用 `get_image` 校验所选 Figma 节点的图片导出结果，Chrome DevTools 实际调用 `list_pages`。缺少测试目标、工具报错或空结果不会显示通过；配置一致状态独立于功能结果，HTTP 测试保留配置端点及认证头。
 
 - **MCP 明文凭据完整往返** — 导入、编辑、母版保存、回显和 Agent 适配保留真实值；引用字符串不再误判为与明文一致，编辑凭据不会把脱敏摘要写进运行命令，原有扩展字段也得到保留。
 - **MCP 真实测试状态** — 原生命令仍是展示占位符时显示待适配；修复 Node/npx 命令推导、更新后的测试状态及未返回工具数量时误报 0 的问题。
@@ -65,7 +67,7 @@
 
 ## [0.15.0] — 2026-09-11
 
-> **Desktop 阶段启动**：Rust Core 内嵌 Tauri，macOS 桌面客户端全面就绪，同时启动 Windows 支持。这是 agentsync 从 CLI 工具向 Desktop 应用的战略转型里程碑。
+> **Desktop 阶段启动**：Rust Core 内嵌 Tauri，macOS 桌面客户端全面就绪，同时启动 Windows 支持。这是 agent-assistant 从 CLI 工具向 Desktop 应用的战略转型里程碑。
 
 ### 重大变更 ⚠️
 
@@ -113,15 +115,15 @@
 ### 重大变更 ⚠️
 
 - **Plugin 组件命名空间化** — Plugin 提供的 subagent/skill/command 现在渲染为 `<plugin>-<name>`（如 `feature-dev-code-reviewer`）；手写组件不受影响；MCP/LSP server 不改名（同 ID 分歧仍拒绝）
-- **`subagents/` 目录重命名** — canonical 树中 `agents/*.md` 迁移至 `subagents/`；渲染目标路径不变（仍为 `~/.claude/agents/`），提供 `agentsync migrate subagents` 一键迁移命令，未迁移的树强制拒绝加载
-- **多个 CLI 动词整合** — `agentsync plugin install` 改为 `plugin add`；`agentsync secrets` 改为 `secret`（单数）；`agentsync verify` 改为 `check`；`agentsync update` 改为 `plugin outdated/upgrade`
+- **`subagents/` 目录重命名** — canonical 树中 `agents/*.md` 迁移至 `subagents/`；渲染目标路径不变（仍为 `~/.claude/agents/`），提供 `agent-assistant migrate subagents` 一键迁移命令，未迁移的树强制拒绝加载
+- **多个 CLI 动词整合** — `agent-assistant plugin install` 改为 `plugin add`；`agent-assistant secrets` 改为 `secret`（单数）；`agent-assistant verify` 改为 `check`；`agent-assistant update` 改为 `plugin outdated/upgrade`
 
 ### 新增
 
 - **`apply` 回收孤儿 subagent 和 command** — 从 canonical 删除或重命名后，`apply` 自动删除目标文件（如有手工编辑则先备份），彻底杜绝残留文件被 Agent 误加载
 - **`mcp enable / mcp disable`** — MCPServerSpec.enabled 现在可通过命令行控制
 - **`secret list / secret remove`** — 不再需要进入 `$EDITOR` 才能查看或删除 key
-- **`agentsync explain <path>#<pointer>`** — 溯源一个目标文件的来源 Plugin、适配器转换、所有权状态和漂移类型；仅展示元数据，从不打印 secret 值
+- **`agent-assistant explain <path>#<pointer>`** — 溯源一个目标文件的来源 Plugin、适配器转换、所有权状态和漂移类型；仅展示元数据，从不打印 secret 值
 - **一次性升级提示** — 每台机器在首次运行新版本时，打印变更说明、需执行的命令和文档链接；stderr 输出，不污染 `--json`
 - **`--agents` 统一选择器** — `apply / status / diff / reconcile / revert` 全部接受 `--agents`，保持一致
 - **每个 peer 组件均有 `list` 命令** — `skill list / subagent list / command list / hook list / lsp list`
@@ -158,9 +160,9 @@
 ### 重大变更 ⚠️
 
 - **`--scope / --project` 提升为根 flag** — 原来只有部分命令声明，现在所有命令继承；不支持 scope 的命令明确拒绝并说明原因
-- **Plugin 生命周期动词整合到 `plugin` 子组** — `agentsync update` / `agentsync explain` 等顶层命令全部迁移
-- **`agentsync verify` 改为 `agentsync check`** — `doctor` 验机器环境，`check` 验配置文件，两者职责明确分离
-- **`agentsync plugin install` 改为 `agentsync plugin add`** — 统一所有组的创建动词
+- **Plugin 生命周期动词整合到 `plugin` 子组** — `agent-assistant update` / `agent-assistant explain` 等顶层命令全部迁移
+- **`agent-assistant verify` 改为 `agent-assistant check`** — `doctor` 验机器环境，`check` 验配置文件，两者职责明确分离
+- **`agent-assistant plugin install` 改为 `agent-assistant plugin add`** — 统一所有组的创建动词
 
 ### 新增
 
@@ -171,7 +173,7 @@
 ### 修复
 
 - **一次性升级提示与 Shell 补全互不干扰** — 补全请求不再触发并消耗升级提示
-- **首次升级提示不误触发全新项目 scope 用户** — 触发条件改为 `agentsync.toml` 存在与否
+- **首次升级提示不误触发全新项目 scope 用户** — 触发条件改为 `agent-assistant.toml` 存在与否
 - **`ensureStateGitignore` 改用 `O_APPEND`** — 修复并发 truncate 导致用户自有 gitignore 规则丢失的问题
 - **损坏的运行记录不再永久静默升级提示**
 
@@ -205,7 +207,7 @@
 
 ### 新增
 
-- **`agentsync version` 子命令** — `--version` flag 的别名，方便脚本使用
+- **`agent-assistant version` 子命令** — `--version` flag 的别名，方便脚本使用
 - **`status` 折叠技能目录** — 多技能目录合并显示，`--verbose` 展开，`--agent` 过滤
 - **`apply --dry-run` 标注已同步目标** — 已同步的目标文件明确标注，不再与待变更项混淆
 
@@ -229,8 +231,8 @@
 - **Cline 适配器** — MCP、Memory、Slash Commands
 - **通用广度层适配器（22 个 Agent）** — 数据驱动的 generic adapter，一次覆盖 22 款 Agent
 - **Agent Skills 在广度层投影** — 18/22 个广度层 Agent 支持 Skills 同步
-- **`agentsync explain` 支持多 Plugin、`--all`、`--list`** — 列出跳过组件而非裸计数，输出带样式
-- **agentsync managed 内存 banner** — 渲染的内存文件头部自动注入管理声明，防止用户误手工编辑
+- **`agent-assistant explain` 支持多 Plugin、`--all`、`--list`** — 列出跳过组件而非裸计数，输出带样式
+- **agent-assistant managed 内存 banner** — 渲染的内存文件头部自动注入管理声明，防止用户误手工编辑
 
 ### 修复
 
@@ -243,12 +245,12 @@
 
 ## [0.7.0] — 2026-06-19
 
-> **目标自动 Git 版本化 + `revert` 命令** — 任何 `apply` 写入的目标文件都会被 Git 追踪；引入 `agentsync revert` 支持精确回滚。
+> **目标自动 Git 版本化 + `revert` 命令** — 任何 `apply` 写入的目标文件都会被 Git 追踪；引入 `agent-assistant revert` 支持精确回滚。
 
 ### 新增
 
 - **目标文件自动 Git 版本化** — `apply` 写入前自动在目标目录初始化 Git 仓库并 commit，为 `revert` 提供回滚基础
-- **`agentsync revert`** — 将一个或全部 Agent 目标文件回滚到上一次 apply 前的状态
+- **`agent-assistant revert`** — 将一个或全部 Agent 目标文件回滚到上一次 apply 前的状态
 
 ---
 
@@ -270,7 +272,7 @@
 
 ### 新增
 
-- **Windows Scoop + Chocolatey 发行渠道** — agentsync 正式支持 Windows 用户通过包管理器安装
+- **Windows Scoop + Chocolatey 发行渠道** — agent-assistant 正式支持 Windows 用户通过包管理器安装
 
 ---
 
@@ -304,11 +306,11 @@
 
 ## [0.3.0] — 2026-06-16
 
-> **Project Scope 正式发布** — 项目级 `.agentsync/` 配置树支持，`verify` scope 感知。
+> **Project Scope 正式发布** — 项目级 `.agent-assistant/` 配置树支持，`verify` scope 感知。
 
 ### 新增
 
-- **项目 scope 支持** — 通过 `.agentsync/` 树为单个仓库单独管理 Agent 配置，与用户全局配置独立
+- **项目 scope 支持** — 通过 `.agent-assistant/` 树为单个仓库单独管理 Agent 配置，与用户全局配置独立
 - **`verify --scope project / --project`** — 配置校验支持项目 scope
 - **Review Loop Skill** — 内置 `review-loop` 项目级 Claude Code Skill，规范 AI 辅助代码审查流程
 - **Codex CLI 全功能适配器** — MCP、Memory、Skills、Subagents、Commands、Hooks 以及插件导入全覆盖
@@ -328,7 +330,7 @@
 
 - **Continue 适配器** — MCP、Memory、Slash Commands
 - **多款社区 Agent 适配器** — 第一批广度层适配器接入
-- **docs.agentsync.cc 文档站** — 通过 GitHub Pages 自动发布，每次 Release 触发更新
+- **docs.agent-assistant.cc 文档站** — 通过 GitHub Pages 自动发布，每次 Release 触发更新
 - **`import` 捕获已安装插件与 marketplace** — 跨 Agent 全量导入
 
 ---

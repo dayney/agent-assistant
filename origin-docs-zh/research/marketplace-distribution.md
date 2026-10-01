@@ -56,7 +56,7 @@ slack-mcp-plugin/
 
 
 
-这是agentsync想要自动化的手动维护版本。相同的供应商、相同的后端 MCP、并行的 shim 文件夹并排，因为没有共享格式。如果 Slack 明天添加 Codex，他们将添加一个 `.codex-plugin/` 文件夹。
+这是agent-assistant想要自动化的手动维护版本。相同的供应商、相同的后端 MCP、并行的 shim 文件夹并排，因为没有共享格式。如果 Slack 明天添加 Codex，他们将添加一个 `.codex-plugin/` 文件夹。
 
 **官方支持的客户端**：Claude.ai、Claude Code、Perplexity、Cursor。 **法典不在列表中。**
 
@@ -66,7 +66,7 @@ slack-mcp-plugin/
 - Anthropic 的 `@modelcontextprotocol/server-slack`（npm、bot-token、较旧）
 - 加上著名的社区分叉 (`korotovsky/slack-mcp-server`)
 
-当用户输入 `agentsync mcp add slack` 时，它们是什么意思？需要一个规范 ID 命名空间（`slack@slackapi` vs `slack@modelcontextprotocol` vs `slack@korotovsky`）来消除歧义。 Atlassian 有一个明显的赢家：松弛则不然。
+当用户输入 `agent-assistant mcp add slack` 时，它们是什么意思？需要一个规范 ID 命名空间（`slack@slackapi` vs `slack@modelcontextprotocol` vs `slack@korotovsky`）来消除歧义。 Atlassian 有一个明显的赢家：松弛则不然。
 
 ##并排
 
@@ -78,13 +78,13 @@ slack-mcp-plugin/
 | Codex 官方路径 |无 |无 |
 |竞争“官方”服务器|一|两个（托管 vs npm）+ 社区分叉 |
 
-## 对 agentsync 的影响
+## 对 agent-assistant 的影响
 
-1. **市场至上是真实存在的，但仅限于 Claude Code 和 OpenCode。** 对于其他人来说，agentsync 项目并不是市场安装 — 它与当今供应商希望用户手动粘贴的手动 MCP/技能配置相同。 `PLAN.md` 中的 `Plugin content × Agent` 转换表正是这个间隙。
+1. **市场至上是真实存在的，但仅限于 Claude Code 和 OpenCode。** 对于其他人来说，agent-assistant 项目并不是市场安装 — 它与当今供应商希望用户手动粘贴的手动 MCP/技能配置相同。 `PLAN.md` 中的 `Plugin content × Agent` 转换表正是这个间隙。
 
-2. **Atlassian 是规范的 M2 测试装置。** 采用 `atlassian@claude-plugins-official`，通用地投影 MCP 服务器，将 5 个斜线命令投影为光标/继续规则，在 Codex 上跳过技能并记录原因。如果agentsync能够在所有七个代理中干净地处理这个插件，那么它就解决了真正的问题。
+2. **Atlassian 是规范的 M2 测试装置。** 采用 `atlassian@claude-plugins-official`，通用地投影 MCP 服务器，将 5 个斜线命令投影为光标/继续规则，在 Codex 上跳过技能并记录原因。如果agent-assistant能够在所有七个代理中干净地处理这个插件，那么它就解决了真正的问题。
 
-3. **`slackapi/slack-mcp-plugin` 是每个代理直通的概念验证装置。** 并排包含 `.claude-plugin/` 和 `.cursor-plugin/` 的真实存储库正是 agentsync 的源布局应该干净地摄取的内容。值得用作 M2 中的黄金测试用例。
+3. **`slackapi/slack-mcp-plugin` 是每个代理直通的概念验证装置。** 并排包含 `.claude-plugin/` 和 `.cursor-plugin/` 的真实存储库正是 agent-assistant 的源布局应该干净地摄取的内容。值得用作 M2 中的黄金测试用例。
 
 4. **规范 ID 需要处理同一逻辑服务的多个实现。** Slack 暴露了差距：hosted-OAuth 与 npm-bot-token 与社区分叉。 `PLAN.md` 中当前的 `id@marketplace` 方案适用于一个市场具有一个规范条目的情况；当“官方”分裂时，它是模糊的。建议扩展至 `id@marketplace`，并在实现上进行平局，或由上游所有者指定命名空间。
 

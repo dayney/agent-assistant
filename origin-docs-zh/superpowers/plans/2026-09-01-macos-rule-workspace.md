@@ -6,7 +6,7 @@
 > 用于跟踪的复选框 (`- [ ]`) 语法。
 
 **目标：** 将现有的“规则”选项卡转变为 Mac 原生编辑工作区
-显式保存、预览和同步阶段，同时保留 agentsync 的
+显式保存、预览和同步阶段，同时保留 agent-assistant 的
 规范源和漂移安全模型。
 
 **架构：** 保留全局配置作为路由所有者并提取
@@ -20,7 +20,7 @@
 Rust 2021，现有的 Go Core。
 
 **规格：** `docs/superpowers/specs/2026-08-31-rule-management-design.md` 和
-`.agentsync/skills/agentsync-macos-app-design/references/design-contract.md`
+`.agent-assistant/skills/agent-assistant-macos-app-design/references/design-contract.md`
 
 ## 全局约束
 

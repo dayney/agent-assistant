@@ -1,9 +1,9 @@
-# 实施计划 — 目标自动 git 版本控制 + `agentsync revert`
+# 实施计划 — 目标自动 git 版本控制 + `agent-assistant revert`
 
 **日期：** 2026-06-28
-**问题：** [#118](https://github.com/spxrogers/agentsync/issues/118)
+**问题：** [#118](https://github.com/spxrogers/agent-assistant/issues/118)
 **规格：** [`docs/superpowers/specs/2026-06-28-destination-git-versioning-design.md`](../specs/2026-06-28-destination-git-versioning-design.md)
-**公关：** [#119](https://github.com/spxrogers/agentsync/pull/119)
+**公关：** [#119](https://github.com/spxrogers/agent-assistant/pull/119)
 
 > **注意（实施后）：** 在审查过程中，设计以两种方式演变：
 > 下面的计划早于 - 请参阅最终设计的规格。 (1) 可选适配器
@@ -22,9 +22,9 @@
 
 指定每个 **用户范围** 目标代理目录 (`~/.claude`, `~/.codex`, `~/.cursor`,
 ...）它自己的 **仅限本地** git 存储库，因此每个更改托管文件的 `apply`
-留下检查点提交，并发送 `agentsync revert` 将目录回滚到
+留下检查点提交，并发送 `agent-assistant revert` 将目录回滚到
 先前的检查点（仅附加）。添加 `[destination_directory_git_backup]` 配置
-表、`apply --no-git-backup` 旁路和只读 `agentsync doctor` 状态
+表、`apply --no-git-backup` 旁路和只读 `agent-assistant doctor` 状态
 线。切勿推送这些存储库。
 
 ## 架构（每个部分落地的地方）
@@ -49,7 +49,7 @@ internal/cli/gitbackup.go        NEW: apply-tail orchestration (group written �
                                  agent → detect/prompt/init/commit) + mode persistence.
 internal/cli/apply.go            Add --no-git-backup; call the orchestration after
                                  PruneBackups (line ~222).
-internal/cli/revert.go           NEW `agentsync revert` command.
+internal/cli/revert.go           NEW `agent-assistant revert` command.
 internal/cli/doctor.go           NEW "Destination git backup" section.
 internal/cli/root.go             Register newRevertCmd().
 
@@ -84,7 +84,7 @@ docs/…, README.md, website/…, CHANGELOG.md, init.go initialAgentsyncTOML.
 - **TTY /非交互式助手已存在** `internal/cli/apply.go` 中：
   `stdinIsTerminal(cmd)`（第495行）和`noInputFlag(cmd)`（第481行）；提示
   习语是 `promptScopeChoice`（第 504 行，`bufio.NewReader(cmd.InOrStdin())`）。
-- **就地 `agentsync.toml` 编辑** 保留编辑范围之外的所有内容
+- **就地 `agent-assistant.toml` 编辑** 保留编辑范围之外的所有内容
   通过线拼接 + `iox.AtomicWrite(p, …, 0o644)` 的部分 — 请参阅
   `writeAgents`/`readAgentsyncTOML` 在 `internal/cli/agent.go:144–240` 中。坚持
   `mode` 遵循相同的模式；不要 `toml.Marshal` 整个 `Config` （它
@@ -145,7 +145,7 @@ package git
 type Identity struct{ Name, Email string }
 
 // DefaultIdentity is used when the config overrides are empty.
-var DefaultIdentity = Identity{Name: "agentsync", Email: "agentsync@localhost"}
+var DefaultIdentity = Identity{Name: "agent-assistant", Email: "agent-assistant@localhost"}
 
 // State classifies a destination dir for the apply tail.
 type State int
@@ -169,7 +169,7 @@ func Detect(dir string) (State, error)
 
 
 ```go
-  const markerSection = "agentsync"
+  const markerSection = "agent-assistant"
   const markerOption  = "managed"
 
   func Detect(dir string) (State, error) {
@@ -205,14 +205,14 @@ func Detect(dir string) (State, error)
 
 ```
 AGENTSYNC_TEST_IN_CONTAINER=1 go test ./internal/git/ -run TestDetect -count=1
-# ok  github.com/spxrogers/agentsync/internal/git
+# ok  github.com/spxrogers/agent-assistant/internal/git
 ```
 
 
 
 **提交：** `feat(git): add internal/git package with work-tree state detection`
 
-## 任务 0.2 — `Init`：创建一个 agentsync 拥有的存储库（标记、通知、权限）
+## 任务 0.2 — `Init`：创建一个 agent-assistant 拥有的存储库（标记、通知、权限）
 
 **文件**
 - 创建`internal/git/init.go`
@@ -222,8 +222,8 @@ AGENTSYNC_TEST_IN_CONTAINER=1 go test ./internal/git/ -run TestDetect -count=1
 
 
 ```go
-// Init creates a new agentsync-owned git repo at dir: PlainInit, stamp the
-// [agentsync] managed=true marker into .git/config, write the local-only notice
+// Init creates a new agent-assistant-owned git repo at dir: PlainInit, stamp the
+// [agent-assistant] managed=true marker into .git/config, write the local-only notice
 // file, tighten .git to 0o700. Idempotent-safe: errors if dir already holds a repo
 // (callers gate on Detect == StateUntracked first).
 func Init(dir string) (*Repo, error)
@@ -234,7 +234,7 @@ type Repo struct {
     repo *gogit.Repository
 }
 
-// Open opens an existing agentsync-owned repo (no marker check here; callers use
+// Open opens an existing agent-assistant-owned repo (no marker check here; callers use
 // Detect). Returns the wrapper used by Commit/Restore/Log.
 func Open(dir string) (*Repo, error)
 
@@ -276,7 +276,7 @@ const NoticeFile = "AGENTSYNC_LOCAL_HISTORY.md"
 
 - [ ] 定义 `noticeBody` (a `const string`) 覆盖：仅本地代理同步
   回滚历史记录；可能包含明文秘密；不得推动；回滚
-  与 `agentsync revert <agent>`。
+  与 `agent-assistant revert <agent>`。
 - [ ] `Open`: `gogit.PlainOpen(dir)` → 换行；换行 `gogit.ErrRepositoryNotExists`
   在一个明显的错误中。
 - [ ] `TestInit` （容器）：在 `Init` 之后，断言 `.git` 存在，`Detect` →
@@ -285,7 +285,7 @@ const NoticeFile = "AGENTSYNC_LOCAL_HISTORY.md"
 
 **测试：** `AGENTSYNC_TEST_IN_CONTAINER=1 go test ./internal/git/ -run TestInit -count=1` → `ok`
 
-**提交：** `feat(git): Init creates agentsync-owned repo with marker + local-only notice`
+**提交：** `feat(git): Init creates agent-assistant-owned repo with marker + local-only notice`
 
 ## 任务 0.3 — `Commit`：暂存特定文件 + 使用专用签名提交
 
@@ -341,13 +341,13 @@ func (r *Repo) Commit(relPaths []string, message string, id Identity) (string, e
 
 - [ ] `TestCommit` (容器): `Init` 一个目录，写入 `a.txt`, `Commit(["a.txt"],
   "first", DefaultIdentity)` → 非空哈希； `Log`（下一个任务，或通过读取
-  在此测试中直接使用 go-git）显示作者 `agentsync <agentsync@localhost>`。
+  在此测试中直接使用 go-git）显示作者 `agent-assistant <agent-assistant@localhost>`。
   第二种情况：覆盖`a.txt`，再次提交→新的不同哈希，其父级是
   第一个。第三：空`relPaths`→返回`("", nil)`，没有新的提交。
 
 **测试：** `AGENTSYNC_TEST_IN_CONTAINER=1 go test ./internal/git/ -run TestCommit -count=1` → `ok`
 
-**提交：** `feat(git): Commit stages named files and records the agentsync checkpoint`
+**提交：** `feat(git): Commit stages named files and records the agent-assistant checkpoint`
 
 ## 任务 0.4 — `Log`：列出检查点
 
@@ -515,7 +515,7 @@ func (r *Repo) Restore(targetRev, message string, id Identity) (string, error)
 
 ```go
   // DestinationGitBackupConfig mirrors [destination_directory_git_backup] in
-  // agentsync.toml. It controls whether `apply` git-versions the rendered
+  // agent-assistant.toml. It controls whether `apply` git-versions the rendered
   // destination dirs (a local-only rollback history; never pushed — see issue
   // #118 and the secret-handling note in CLAUDE.md). Empty Mode == ModePrompt.
   type DestinationGitBackupConfig struct {
@@ -633,7 +633,7 @@ type VersionedHome interface {
 
 **提交：** `feat(adapter): VersionedHome extension exposing each agent's versionable dir`
 
-## 任务 1.4 — 将 `mode` 保留回 `agentsync.toml`（保留注释）
+## 任务 1.4 — 将 `mode` 保留回 `agent-assistant.toml`（保留注释）
 
 **文件**
 - 创建`internal/cli/gitbackup_config.go`
@@ -644,7 +644,7 @@ type VersionedHome interface {
 
 ```go
 // setDestinationGitBackupMode writes mode into the [destination_directory_git_backup]
-// table of ~/.agentsync/agentsync.toml, preserving everything outside that table
+// table of ~/.agent-assistant/agent-assistant.toml, preserving everything outside that table
 // (comments, key order, other sections) via a line-splice — never a full marshal.
 // Creates the table if absent.
 func setDestinationGitBackupMode(home, mode string) error
@@ -660,7 +660,7 @@ func setDestinationGitBackupMode(home, mode string) error
   通过 `iox.AtomicWrite(p, …, 0o644)`。仅重新发出 `mode` 行以及作者
   已经存在的行（在删除之前解析它们），所以编辑
   不会静默删除用户的身份覆盖。
-- [ ] 测试（容器）：从带有注释和注释的装置 `agentsync.toml` 开始
+- [ ] 测试（容器）：从带有注释和注释的装置 `agent-assistant.toml` 开始
   `[updates]` 表； `setDestinationGitBackupMode(home, "on")` 然后通过重新加载
   `source.Load` → 模式 `"on"`、`[updates]` 完好无损，前导注释完好无损。运行它
   两次 → 没有重复的表，间距稳定（镜像 `writeAgents` 幂等性
@@ -668,7 +668,7 @@ func setDestinationGitBackupMode(home, mode string) error
 
 **测试：** `AGENTSYNC_TEST_IN_CONTAINER=1 go test ./internal/cli/ -run GitBackupConfig -count=1` → `ok`
 
-**提交：** `feat(cli): persist destination-git-backup mode without clobbering agentsync.toml`
+**提交：** `feat(cli): persist destination-git-backup mode without clobbering agent-assistant.toml`
 
 ---
 
@@ -683,7 +683,7 @@ func setDestinationGitBackupMode(home, mode string) error
 - [ ] 在`newApplyCmd`中添加`var noGitBackup bool`；注册
   `cmd.Flags().BoolVar(&noGitBackup, "no-git-backup", false, "skip destination git
   versioning/checkpoint for this run (CI/scripting); does not modify
-  agentsync.toml")`。
+  agent-assistant.toml")`。
 - [ ] 将其插入 `applyRun` （添加 `noGitBackup bool` 参数；同时传递
   调用站点位于第 42 和 45 行）。
 - [ ] 除了管道之外还没有任何行为；仅构建。
@@ -754,7 +754,7 @@ func runDestinationGitBackup(
     - `StateAgentsyncOwned` → `repo, err := agit.Open(dir)`。
   - 手头有`repo`：如果通知文件是新的，也暂存通知文件（Init 已经写入
     它；在第一次提交时将 `agit.NoticeFile` 包含在 `rels` 中，以便对其进行跟踪）。
-  - `msg := fmt.Sprintf("agentsync apply: %s (%s) — %d file(s)\n\n%s", name, sc, len(rels), strings.Join(rels, "\n"))`。
+  - `msg := fmt.Sprintf("agent-assistant apply: %s (%s) — %d file(s)\n\n%s", name, sc, len(rels), strings.Join(rels, "\n"))`。
   - `h, err := repo.Commit(rels, msg, id)`;出现错误→警告，继续。论成功
     非空 `h` → 可选的微弱确认行到 `p.Err`。
 - [ ] 助手 `underDir(dir, abs) bool` 和 `relSlash(dir, abs) string`
@@ -827,11 +827,11 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 
 ```go
   // Destination git backup (issue #118): checkpoint the user-scope agent dirs we
-  // just wrote, so a bad apply is a `git revert` / `agentsync revert` away. Local-
+  // just wrote, so a bad apply is a `git revert` / `agent-assistant revert` away. Local-
   // only, never pushed. Best-effort — never fails an otherwise-successful apply.
   if err := runDestinationGitBackup(cmd, p, reg, agents, sc, projectRoot, home, userHome,
       c.Config.DestinationGitBackup, written, noGitBackup); err != nil {
-      fmt.Fprintf(p.Err, "%s destination git backup: %v\n", p.Yellow("agentsync:"), err)
+      fmt.Fprintf(p.Err, "%s destination git backup: %v\n", p.Yellow("agent-assistant:"), err)
   }
   ```
 
@@ -840,7 +840,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
   合并的配置。）
 - [ ] `internal/cli` 中的完整集成测试（真实 FS，容器）：种子最小化
   规范地使用一个启用的代理 `mode = "on"`，运行真正的 `apply` 命令
-  端到端，断言代理目录现在是 agentsync 拥有的存储库，其中包含一个
+  端到端，断言代理目录现在是 agent-assistant 拥有的存储库，其中包含一个
   检查站；再次运行 `apply` 且不更改源 → 无需第二次提交（
   “应用未更改任何内容”路径使 `written` 为空/不变）。使用现有的
   应用集成测试工具/夹具作为模板。
@@ -851,7 +851,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 
 ---
 
-# 里程碑 3 — `agentsync revert`
+# 里程碑 3 — `agent-assistant revert`
 
 ## 任务 3.1 — 命令框架 + 标志
 
@@ -864,7 +864,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 
 
 ```
-  agentsync revert <agent> [--to <ref>] [--all] [--dry-run]
+  agent-assistant revert <agent> [--to <ref>] [--all] [--dry-run]
   ```
 
 标志：`--to`（字符串）、`--all`（布尔）、`--dry-run`（布尔）。 `Args:
@@ -876,10 +876,10 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
   通过 `VersionedHome.HomeDir(adapter.ScopeUser, "")` 指定代理（或所有
   `--all` 的注册代理）。
 
-**测试：** `go build ./... && agentsync revert --help` 显示表面；一个未知的
+**测试：** `go build ./... && agent-assistant revert --help` 显示表面；一个未知的
 代理名称错误。添加 `internal/cli` 测试以进行 arg 验证。
 
-**提交：** `feat(cli): scaffold agentsync revert command`
+**提交：** `feat(cli): scaffold agent-assistant revert command`
 
 ## 任务 3.2 — 恢复行为（解析目标、恢复、不同步通知）
 
@@ -889,7 +889,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 
 **步骤**
 - [ ] 对于目标代理：`dir, ok := vh.HomeDir(...)`； `st, _ := agit.Detect(dir)`。
-  - `st != StateAgentsyncOwned` → 清除错误：不是 agentsync 管理的存储库；
+  - `st != StateAgentsyncOwned` → 清除错误：不是 agent-assistant 管理的存储库；
     建议首先启用备份+运行`apply`。
 - [ ] `repo, _ := agit.Open(dir)`。解决目标转速：
   - `--to` 设置 → 该版本。
@@ -897,12 +897,12 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
     只有一次提交，错误：没有更早的内容可以恢复。
 - [ ] `--dry-run` → `repo.Plan(target)` → 打印目标短哈希+主题（通过
   `Log`）和`[]FileChange`；退出而不写入。
-- [ ] 否则 `repo.Restore(target, fmt.Sprintf("agentsync revert: %s → %s", name, short), id)`。
+- [ ] 否则 `repo.Restore(target, fmt.Sprintf("agent-assistant revert: %s → %s", name, short), id)`。
   在无操作（`("", nil)`）上告诉用户目录已经与该检查点匹配。
 - [ ] 始终在实际恢复时打印不同步通知（决定#4）：
-  > `agentsync revert` 已完成。目标目录 `<dir>` 现已退出
-  > 与agentsync 配置同步。请根据需要进行协调（例如
-  > `agentsync reconcile` / `agentsync import`) 在下一个 `agentsync apply` 之前
+  > `agent-assistant revert` 已完成。目标目录 `<dir>` 现已退出
+  > 与agent-assistant 配置同步。请根据需要进行协调（例如
+  > `agent-assistant reconcile` / `agent-assistant import`) 在下一个 `agent-assistant apply` 之前
   > 避免重新丢失这些更改。
 - [ ] 测试（容器）：构建一个具有 2 个检查点的存储库（通过以下方式模拟两个应用）
   直接写入+`Commit`，或运行 apply 两次）。 `revert <agent>`：
@@ -914,7 +914,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 
 **测试：** `AGENTSYNC_TEST_IN_CONTAINER=1 go test ./internal/cli/ -run Revert -count=1` → `ok`
 
-**提交：** `feat(cli): agentsync revert restores a destination dir to a checkpoint`
+**提交：** `feat(cli): agent-assistant revert restores a destination dir to a checkpoint`
 
 ## 任务 3.3 — `--all`
 
@@ -934,13 +934,13 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 
 **测试：** `AGENTSYNC_TEST_IN_CONTAINER=1 go test ./internal/cli/ -run RevertAll -count=1` → `ok`
 
-**提交：** `feat(cli): agentsync revert --all across every managed destination dir`
+**提交：** `feat(cli): agent-assistant revert --all across every managed destination dir`
 
 ---
 
 # 里程碑 4 — 医生身份 + 文档（相同 PR — `CLAUDE.md` 文档同步规则）
 
-## 任务 4.1 — `agentsync doctor`“目标 git 备份”部分
+## 任务 4.1 — `agent-assistant doctor`“目标 git 备份”部分
 
 **文件**
 - 修改`internal/cli/doctor.go`
@@ -960,7 +960,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 - [ ] `checkDestinationGitBackup(p, home)`：加载配置（`source.Load`）；打印
   有效模式（`okCheck`/`warnCheck`，标签为`mode       `。然后对于每个
   使用磁盘上存在的 `VersionedHome` 目录注册代理，打印一行：
-  `agentsync-versioned` (✓)、`foreign source control` (ℹ) 或 `untracked` (ℹ)、
+  `agent-assistant-versioned` (✓)、`foreign source control` (ℹ) 或 `untracked` (ℹ)、
   使用`agit.Detect`。仅供参考 — 从不增加 `fails`。
 - [ ] 更新医生测试的预期子字符串（它断言连续
   `<label><status>`）；添加一个断言新节标题+模式行的案例。
@@ -974,7 +974,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 **文件**
 - 修改 `docs/user-guide.md` — 命令参考：添加 `revert`、`apply
   --no-git-backup` 标志、新的 `doctor` 行、
-  `agentsync.toml` 布局块中的 `[destination_directory_git_backup]` 表，
+  `agent-assistant.toml` 布局块中的 `[destination_directory_git_backup]` 表，
   以及一个简短的“目标版本控制”概念简介。
 - 修改`README.md`——快速引用表：添加`revert`；一行注释
   仅本地自动版本控制。
@@ -988,7 +988,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
   `[destination_directory_git_backup]` 块到 `initialAgentsyncTOML`（镜像
   评论 `[secrets]` 块样式）。
 - 修改 `CHANGELOG.md` — 在 `[Unreleased] / Added` 下：
-  - `agentsync revert` — 将目标代理目录回滚到之前的应用检查点。
+  - `agent-assistant revert` — 将目标代理目录回滚到之前的应用检查点。
   - 目标目录使用仅限本地的 git 存储库进行自动版本控制（选择退出；
     `[destination_directory_git_backup]`）； `apply --no-git-backup` 绕过它。
 
@@ -1004,7 +1004,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 `GOTOOLCHAIN=go1.26.2 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 run ./...`
 → 干净。重新暂存 `just lint` 重写的所有文件。
 
-**提交：** `docs: document destination git backup + agentsync revert`
+**提交：** `docs: document destination git backup + agent-assistant revert`
 
 ---
 
@@ -1025,7 +1025,7 @@ func promptInitGitBackup(cmd *cobra.Command, p *ui.Printer, dir string) promptRe
 |自动创建标记+通知文件| 0.2 | 0.2
 | `.git` 0o700 / 文件 0o600 | 0.2 | 0.2
 |从不推送（无远程 API）| M0（无表面），0.6防护|
-| `agentsync revert <agent>` 默认最后 | 3.1、3.2 |
+| `agent-assistant revert <agent>` 默认最后 | 3.1、3.2 |
 |仅追加恢复 | 0.5, 3.2 |
 | `--to`、`--all`、`--dry-run` | 3.1、3.2、3.3 |
 |不同步通知 | 3.2, 3.3 |

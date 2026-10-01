@@ -1,9 +1,9 @@
-<!-- agentsync:managed memory-banner -->
-> **Managed by [agentsync](https://agentsync.cc) — do not edit `CLAUDE.md` directly.**
-> To change it, edit `.agentsync/memory/AGENTS.md` (or the relevant
-> `.agentsync/memory/fragments/*.md` fragment) and run `agentsync apply`.
+<!-- agent-assistant:managed memory-banner -->
+> **Managed by [agent-assistant](https://agent-assistant.cc) — do not edit `CLAUDE.md` directly.**
+> To change it, edit `.agent-assistant/memory/AGENTS.md` (or the relevant
+> `.agent-assistant/memory/fragments/*.md` fragment) and run `agent-assistant apply`.
 > Direct edits here are reported as drift and overwritten on the next apply.
-<!-- /agentsync:managed memory-banner -->
+<!-- /agent-assistant:managed memory-banner -->
 
 # agent-assistant Desktop
 
@@ -12,10 +12,10 @@ Project memory for agent sessions working on the agent-assistant Desktop app.
 ## Product boundary
 
 This repository ships one product: a local Desktop application for macOS ARM64
-and Windows x64. There is no public `agentsync` CLI and no documentation website.
+and Windows x64. There is no public `agent-assistant` CLI and no documentation website.
 
-The application keeps agent configuration in `~/.agentsync/` and project
-`.agentsync/` trees, translates that canonical data to supported coding-agent
+The application keeps agent configuration in `~/.agent-assistant/` and project
+`.agent-assistant/` trees, translates that canonical data to supported coding-agent
 formats, and manages Rule workflows through a native desktop interface.
 
 The runtime boundary is:
@@ -32,11 +32,11 @@ client.
 ## Managed project configuration
 
 This repository dogfoods its own project configuration. The canonical source is
-the `.agentsync/` tree. `AGENTS.md`, `CLAUDE.md`, `.agents/`, and `.claude/` are
+the `.agent-assistant/` tree. `AGENTS.md`, `CLAUDE.md`, `.agents/`, and `.claude/` are
 rendered outputs.
 
 To change memory, skills, rules, MCP config, or another agent setting, edit the
-canonical file under `.agentsync/` and re-render it. Never hand-edit a rendered
+canonical file under `.agent-assistant/` and re-render it. Never hand-edit a rendered
 adapter file because the next apply overwrites it.
 
 ## Desktop code map

@@ -299,7 +299,7 @@ mod tests {
     #[test]
     fn exclusive_lock_times_out_when_busy() {
         let dir = TestDir::new("lock-timeout");
-        let path = dir.path().join("agentsync.lock");
+        let path = dir.path().join("agent-assistant.lock");
 
         with_exclusive_lock_timeout(&path, Duration::from_secs(1), || {
             let error = with_exclusive_lock_timeout(&path, Duration::from_millis(40), || Ok(()))

@@ -13,11 +13,11 @@ not been verified. No import is inferred from mere filesystem presence.
 
 ## Goal
 
-让 Desktop 客户端完整发现本机所有已安装或留下配置痕迹的 AI Agent 全局配置，并在不泄露敏感值、不静默丢失字段的前提下，支持用户预览后将可识别配置导入 `~/.agentsync/` 母版。
+让 Desktop 客户端完整发现本机所有已安装或留下配置痕迹的 AI Agent 全局配置，并在不泄露敏感值、不静默丢失字段的前提下，支持用户预览后将可识别配置导入 `~/.agent-assistant/` 母版。
 
 ## Problem
 
-当前 Rust Core 主要从 `~/.agentsync/` 读取已纳管 Agent，并只读取少量 Codex、Gemini、Cursor 的原生 Rule/MCP 信息。因此本机已经安装但尚未纳管的 Agent 不会完整出现在客户端中，用户也无法知道哪些全局配置已存在、哪些格式可导入、哪些能力尚未适配。
+当前 Rust Core 主要从 `~/.agent-assistant/` 读取已纳管 Agent，并只读取少量 Codex、Gemini、Cursor 的原生 Rule/MCP 信息。因此本机已经安装但尚未纳管的 Agent 不会完整出现在客户端中，用户也无法知道哪些全局配置已存在、哪些格式可导入、哪些能力尚未适配。
 
 本机配置存在三种风险：
 
@@ -54,7 +54,7 @@ Rust discovery registry  ---- redacted inventory ---->  React Agents view
         |
         +---- parser/capability report ----> import preview
         |
-        +---- explicit user confirmation ----> ~/.agentsync canonical source
+        +---- explicit user confirmation ----> ~/.agent-assistant canonical source
 ```
 
 ### Rust Core ownership
@@ -164,11 +164,11 @@ The existing Rule workbench safety behavior remains unchanged: unsaved edits blo
 - verify detected evidence for Claude, Codex, Cursor, Gemini, Antigravity, Cline, Trae, Windsurf, OpenCode, Qwen, Augment, Copilot and JetBrains AI Assistant without exposing contents;
 - preview one fully supported, one partially supported and one unsupported artifact;
 - confirm no native file changes after scan or preview;
-- confirm only an explicit import changes `~/.agentsync/`.
+- confirm only an explicit import changes `~/.agent-assistant/`.
 
 ## Acceptance criteria
 
-1. A fresh Desktop launch displays every detected local Agent evidence without requiring it to be enabled in `~/.agentsync/`.
+1. A fresh Desktop launch displays every detected local Agent evidence without requiring it to be enabled in `~/.agent-assistant/`.
 2. No scanner result contains secret cleartext or raw session/auth content.
 3. Every artifact is classified as importable, partially importable, unsupported, unreadable or absent with a reason.
 4. No import can silently discard an unmodeled field.

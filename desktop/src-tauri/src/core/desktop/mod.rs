@@ -1,6 +1,7 @@
 mod analyzer;
 mod mcp;
 mod mcp_adapter;
+mod mcp_runtime;
 mod model;
 mod rules;
 mod snapshot;
@@ -39,9 +40,9 @@ impl Core {
 
     pub(crate) fn from_env() -> Result<Self, String> {
         let native_root = crate::core::paths::home_dir_from(std::env::var_os("HOME"))?;
-        let home = std::env::var_os("AGENTSYNC_HOME")
+        let home = std::env::var_os("AGENT_ASSISTANT_HOME")
             .map(PathBuf::from)
-            .unwrap_or_else(|| crate::core::paths::agentsync_home(&native_root));
+            .unwrap_or_else(|| crate::core::paths::agent_assistant_home(&native_root));
         let projects_root = std::env::var_os("AGENT_ASSISTANT_PROJECTS_ROOT")
             .map(PathBuf::from)
             .unwrap_or_else(|| native_root.join("git/work"));

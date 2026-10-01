@@ -10,14 +10,14 @@ struct AdapterSpec {
 }
 
 const SPECS: &[AdapterSpec] = &[
-    AdapterSpec { name: "amazonq", user_memory: None, project_memory: ".amazonq/rules/agentsync.md", user_reason: None },
+    AdapterSpec { name: "amazonq", user_memory: None, project_memory: ".amazonq/rules/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "amp", user_memory: Some(".config/amp/AGENTS.md"), project_memory: "AGENTS.md", user_reason: None },
     AdapterSpec { name: "antigravity", user_memory: None, project_memory: "AGENTS.md", user_reason: None },
-    AdapterSpec { name: "augmentcode", user_memory: Some(".augment/rules/agentsync.md"), project_memory: ".augment/rules/agentsync.md", user_reason: None },
+    AdapterSpec { name: "augmentcode", user_memory: Some(".augment/rules/agent-assistant.md"), project_memory: ".augment/rules/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "claude", user_memory: Some(".claude/CLAUDE.md"), project_memory: "CLAUDE.md", user_reason: None },
-    AdapterSpec { name: "cline", user_memory: None, project_memory: ".clinerules/agentsync.md", user_reason: Some("Cline global rules live in ~/Documents/Cline/ (a non-XDG app path agentsync does not target); memory projects at project scope only (.clinerules/)") },
+    AdapterSpec { name: "cline", user_memory: None, project_memory: ".clinerules/agent-assistant.md", user_reason: Some("Cline global rules live in ~/Documents/Cline/ (a non-XDG app path agent-assistant does not target); memory projects at project scope only (.clinerules/)") },
     AdapterSpec { name: "codex", user_memory: Some(".codex/AGENTS.md"), project_memory: "AGENTS.md", user_reason: None },
-    AdapterSpec { name: "continue", user_memory: Some(".continue/rules/agentsync.md"), project_memory: ".continue/rules/agentsync.md", user_reason: None },
+    AdapterSpec { name: "continue", user_memory: Some(".continue/rules/agent-assistant.md"), project_memory: ".continue/rules/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "copilot", user_memory: None, project_memory: ".github/copilot-instructions.md", user_reason: None },
     AdapterSpec { name: "copilot-cli", user_memory: None, project_memory: "AGENTS.md", user_reason: None },
     AdapterSpec { name: "crush", user_memory: None, project_memory: "AGENTS.md", user_reason: None },
@@ -26,20 +26,20 @@ const SPECS: &[AdapterSpec] = &[
     AdapterSpec { name: "firebase", user_memory: None, project_memory: ".idx/airules.md", user_reason: None },
     AdapterSpec { name: "gemini", user_memory: Some(".gemini/GEMINI.md"), project_memory: "GEMINI.md", user_reason: None },
     AdapterSpec { name: "goose", user_memory: None, project_memory: ".goosehints", user_reason: None },
-    AdapterSpec { name: "jetbrains", user_memory: None, project_memory: ".aiassistant/rules/agentsync.md", user_reason: None },
+    AdapterSpec { name: "jetbrains", user_memory: None, project_memory: ".aiassistant/rules/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "jules", user_memory: None, project_memory: "AGENTS.md", user_reason: None },
     AdapterSpec { name: "junie", user_memory: None, project_memory: "AGENTS.md", user_reason: None },
-    AdapterSpec { name: "kilocode", user_memory: None, project_memory: ".kilocode/rules/agentsync.md", user_reason: None },
-    AdapterSpec { name: "kiro", user_memory: Some(".kiro/steering/agentsync.md"), project_memory: ".kiro/steering/agentsync.md", user_reason: None },
+    AdapterSpec { name: "kilocode", user_memory: None, project_memory: ".kilocode/rules/agent-assistant.md", user_reason: None },
+    AdapterSpec { name: "kiro", user_memory: Some(".kiro/steering/agent-assistant.md"), project_memory: ".kiro/steering/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "mistral", user_memory: None, project_memory: "AGENTS.md", user_reason: None },
     AdapterSpec { name: "opencode", user_memory: Some(".config/opencode/AGENTS.md"), project_memory: "AGENTS.md", user_reason: None },
     AdapterSpec { name: "openhands", user_memory: None, project_memory: "AGENTS.md", user_reason: None },
     AdapterSpec { name: "pi", user_memory: Some(".pi/agent/AGENTS.md"), project_memory: "AGENTS.md", user_reason: None },
     AdapterSpec { name: "qwen", user_memory: Some(".qwen/QWEN.md"), project_memory: "QWEN.md", user_reason: None },
-    AdapterSpec { name: "roo", user_memory: Some(".roo/rules/agentsync.md"), project_memory: ".roo/rules/agentsync.md", user_reason: None },
+    AdapterSpec { name: "roo", user_memory: Some(".roo/rules/agent-assistant.md"), project_memory: ".roo/rules/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "trae", user_memory: None, project_memory: ".trae/rules/project_rules.md", user_reason: None },
     AdapterSpec { name: "warp", user_memory: None, project_memory: "WARP.md", user_reason: None },
-    AdapterSpec { name: "windsurf", user_memory: Some(".codeium/windsurf/memories/global_rules.md"), project_memory: ".windsurf/rules/agentsync.md", user_reason: None },
+    AdapterSpec { name: "windsurf", user_memory: Some(".codeium/windsurf/memories/global_rules.md"), project_memory: ".windsurf/rules/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "zed", user_memory: Some(".config/zed/AGENTS.md"), project_memory: "AGENTS.md", user_reason: None },
 ];
 
@@ -190,13 +190,13 @@ mod tests {
             ("claude", Some(".claude/CLAUDE.md"), "CLAUDE.md"),
             ("gemini", Some(".gemini/GEMINI.md"), "GEMINI.md"),
             ("cursor", None, "AGENTS.md"),
-            ("cline", None, ".clinerules/agentsync.md"),
+            ("cline", None, ".clinerules/agent-assistant.md"),
             (
                 "windsurf",
                 Some(".codeium/windsurf/memories/global_rules.md"),
-                ".windsurf/rules/agentsync.md",
+                ".windsurf/rules/agent-assistant.md",
             ),
-            ("amazonq", None, ".amazonq/rules/agentsync.md"),
+            ("amazonq", None, ".amazonq/rules/agent-assistant.md"),
             ("qwen", Some(".qwen/QWEN.md"), "QWEN.md"),
             ("zed", Some(".config/zed/AGENTS.md"), "AGENTS.md"),
         ];
@@ -236,13 +236,13 @@ mod tests {
         let output = render_memory(
             "windsurf",
             Scope::Project,
-            std::path::Path::new("/repo/.windsurf/rules/agentsync.md"),
+            std::path::Path::new("/repo/.windsurf/rules/agent-assistant.md"),
             &memory,
             true,
         )
         .unwrap();
         let output = String::from_utf8(output).unwrap();
-        assert!(output.starts_with("---\ntrigger: always_on\n---\n\n<!-- agentsync:managed"));
+        assert!(output.starts_with("---\ntrigger: always_on\n---\n\n<!-- agent-assistant:managed"));
     }
 
     #[test]
@@ -276,7 +276,7 @@ mod tests {
             (
                 "windsurf",
                 Scope::Project,
-                "/repo/.windsurf/rules/agentsync.md",
+                "/repo/.windsurf/rules/agent-assistant.md",
                 include_bytes!("fixtures/windsurf-agents.golden.md").as_slice(),
             ),
             (

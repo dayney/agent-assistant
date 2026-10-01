@@ -51,8 +51,8 @@ developer's real home directory.
 - Update tests and user-facing documentation whenever behavior or a contract
   changes.
 
-This repository's agent configuration is generated from `.agentsync/`. Edit
-`.agentsync/memory/AGENTS.md` or `.agentsync/skills/`, then render it through the
+This repository's agent configuration is generated from `.agent-assistant/`. Edit
+`.agent-assistant/memory/AGENTS.md` or `.agent-assistant/skills/`, then render it through the
 project configuration workflow. Do not hand-edit generated `AGENTS.md`,
 `CLAUDE.md`, or generated skill copies.
 

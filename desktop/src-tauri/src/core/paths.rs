@@ -11,12 +11,12 @@ pub(crate) fn home_dir_from(override_home: Option<OsString>) -> Result<PathBuf, 
     Ok(home)
 }
 
-pub(crate) fn agentsync_home(home: &Path) -> PathBuf {
-    home.join(".agentsync")
+pub(crate) fn agent_assistant_home(home: &Path) -> PathBuf {
+    home.join(".agent-assistant")
 }
 
 pub(crate) fn project_home(project: &Path) -> PathBuf {
-    project.join(".agentsync")
+    project.join(".agent-assistant")
 }
 
 pub(crate) fn reject_symlinks_below(root: &Path, path: &Path) -> Result<(), String> {
@@ -43,7 +43,7 @@ pub(crate) fn reject_symlinks_below(root: &Path, path: &Path) -> Result<(), Stri
 
 #[cfg(test)]
 mod tests {
-    use super::{agentsync_home, home_dir_from, project_home};
+    use super::{agent_assistant_home, home_dir_from, project_home};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -51,10 +51,10 @@ mod tests {
     fn paths_are_built_with_pathbuf_components() {
         let home = home_dir_from(Some(OsString::from("/tmp/example-home"))).unwrap();
         assert_eq!(home, PathBuf::from("/tmp/example-home"));
-        assert_eq!(agentsync_home(&home), home.join(".agentsync"));
+        assert_eq!(agent_assistant_home(&home), home.join(".agent-assistant"));
         assert_eq!(
             project_home(&home.join("repo")),
-            home.join("repo/.agentsync")
+            home.join("repo/.agent-assistant")
         );
     }
 

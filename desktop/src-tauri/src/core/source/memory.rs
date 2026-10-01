@@ -2,9 +2,9 @@ use super::Memory;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
-const FRAGMENT_TOKEN: &str = "agentsync:fragment";
-const MANAGED_START: &str = "<!-- agentsync:managed memory-banner -->";
-const MANAGED_END: &str = "<!-- /agentsync:managed memory-banner -->";
+const FRAGMENT_TOKEN: &str = "agent-assistant:fragment";
+const MANAGED_START: &str = "<!-- agent-assistant:managed memory-banner -->";
+const MANAGED_END: &str = "<!-- /agent-assistant:managed memory-banner -->";
 const MAX_IMPORT_DEPTH: usize = 16;
 
 #[derive(Debug)]
@@ -28,7 +28,7 @@ pub(crate) fn render_managed_memory(
     banner: bool,
 ) -> String {
     let expanded = expand_memory_imports(body, fragments);
-    if !banner || destination_name.is_empty() || expanded.contains("agentsync:managed") {
+    if !banner || destination_name.is_empty() || expanded.contains("agent-assistant:managed") {
         return expanded;
     }
     format!("{}\n\n{}", managed_banner(destination_name), expanded)
@@ -67,7 +67,7 @@ pub(crate) fn collapse_memory_markers(body: &str) -> Result<Option<Memory>, Stri
     let mut stack: Vec<Frame> = Vec::new();
     let mut fragments = BTreeMap::new();
     for line in body.split('\n') {
-        if let Some(name) = marker_name(line, "<!-- agentsync:fragment ", " -->") {
+        if let Some(name) = marker_name(line, "<!-- agent-assistant:fragment ", " -->") {
             validate_fragment_name(name)?;
             emit_line(
                 &mut body_lines,
@@ -80,7 +80,7 @@ pub(crate) fn collapse_memory_markers(body: &str) -> Result<Option<Memory>, Stri
             });
             continue;
         }
-        if let Some(name) = marker_name(line, "<!-- /agentsync:fragment ", " -->") {
+        if let Some(name) = marker_name(line, "<!-- /agent-assistant:fragment ", " -->") {
             let Some(frame) = stack.pop() else {
                 return Err(format!("unbalanced memory fragment marker for {name:?}"));
             };
@@ -151,7 +151,7 @@ fn expand(
         let expanded = expanded.trim_end_matches('\n');
         if markers {
             output.push_str(&format!(
-                "<!-- agentsync:fragment {name} -->\n{expanded}\n<!-- /agentsync:fragment {name} -->"
+                "<!-- agent-assistant:fragment {name} -->\n{expanded}\n<!-- /agent-assistant:fragment {name} -->"
             ));
         } else {
             output.push_str(expanded);
@@ -165,7 +165,7 @@ fn expand(
 
 fn managed_banner(destination_name: &str) -> String {
     format!(
-        "{MANAGED_START}\n> **Managed by [agentsync](https://agentsync.cc) — do not edit `{destination_name}` directly.**\n> To change it, edit `.agentsync/memory/AGENTS.md` (or the relevant\n> `.agentsync/memory/fragments/*.md` fragment) and run `agentsync apply`.\n> Direct edits here are reported as drift and overwritten on the next apply.\n{MANAGED_END}"
+        "{MANAGED_START}\n> **Managed by [agent-assistant](https://agent-assistant.cc) — do not edit `{destination_name}` directly.**\n> To change it, edit `.agent-assistant/memory/AGENTS.md` (or the relevant\n> `.agent-assistant/memory/fragments/*.md` fragment) and run `agent-assistant apply`.\n> Direct edits here are reported as drift and overwritten on the next apply.\n{MANAGED_END}"
     )
 }
 
@@ -173,10 +173,10 @@ fn is_managed_banner(block: &str) -> bool {
     let lines: Vec<_> = block.lines().collect();
     lines.len() == 6
         && lines[0] == MANAGED_START
-        && lines[1].starts_with("> **Managed by [agentsync](https://agentsync.cc) — do not edit `")
+        && lines[1].starts_with("> **Managed by [agent-assistant](https://agent-assistant.cc) — do not edit `")
         && lines[1].ends_with("` directly.**")
-        && lines[2] == "> To change it, edit `.agentsync/memory/AGENTS.md` (or the relevant"
-        && lines[3] == "> `.agentsync/memory/fragments/*.md` fragment) and run `agentsync apply`."
+        && lines[2] == "> To change it, edit `.agent-assistant/memory/AGENTS.md` (or the relevant"
+        && lines[3] == "> `.agent-assistant/memory/fragments/*.md` fragment) and run `agent-assistant apply`."
         && lines[4]
             == "> Direct edits here are reported as drift and overwritten on the next apply."
         && lines[5] == MANAGED_END
@@ -221,8 +221,8 @@ mod tests {
         let fragments =
             BTreeMap::from([("style.md".to_string(), "Use current styles.\n".to_string())]);
         let rendered = render_managed_memory(body, &fragments, "AGENTS.md", true);
-        assert!(rendered.contains("Managed by [agentsync]"));
-        assert!(rendered.contains("<!-- agentsync:fragment style.md -->"));
+        assert!(rendered.contains("Managed by [agent-assistant]"));
+        assert!(rendered.contains("<!-- agent-assistant:fragment style.md -->"));
 
         let stripped = strip_managed_banner(&rendered);
         let collapsed = collapse_memory_markers(&stripped).unwrap().unwrap();
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn malformed_fragment_marker_is_rejected() {
         let error = collapse_memory_markers(
-            "<!-- agentsync:fragment ../escape.md -->\nsecret\n<!-- /agentsync:fragment ../escape.md -->\n",
+            "<!-- agent-assistant:fragment ../escape.md -->\nsecret\n<!-- /agent-assistant:fragment ../escape.md -->\n",
         )
         .unwrap_err();
         assert!(error.contains("escapes"));

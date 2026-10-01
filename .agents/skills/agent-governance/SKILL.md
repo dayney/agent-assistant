@@ -15,15 +15,15 @@ are rendered adapters unless the Profile explicitly says they are canonical.
 
 Before planning or editing:
 
-1. Run `agentsync governance scan --project <root>` and identify the matching
-   Profile with `agentsync governance capabilities`.
+1. Run `agent-assistant governance scan --project <root>` and identify the matching
+   Profile with `agent-assistant governance capabilities`.
 2. Confirm the documentation root, active task capsule, technology-stack
    document, and affected module knowledge document.
 3. Classify the change and inspect the current file plus same-pattern
    implementations. Locate the existing component, state owner, request
    helper, middleware, and styling pattern.
-4. Run `agentsync governance check --project <root>` before and after the
-   change. Use `agentsync diff --scope project --project <root>` to inspect
+4. Run `agent-assistant governance check --project <root>` before and after the
+   change. Use `agent-assistant diff --scope project --project <root>` to inspect
    native projections before applying them.
 
 ## Reuse and stop boundary

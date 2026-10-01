@@ -1,23 +1,23 @@
 # 概念和术语表
 
-agentsync 借鉴了 [chezmoi](https://www.chezmoi.io/) 的思维模型：你
+agent-assistant 借鉴了 [chezmoi](https://www.chezmoi.io/) 的思维模型：你
 保留一个真理的**规范来源**，你**应用**它来产生真实的
 文件代理读取，当有人从你手下编辑这些文件时，
-agentsync 检测**偏差**并帮助您**协调**它。
+agent-assistant 检测**偏差**并帮助您**协调**它。
 
 阅读本页一次以及其余文档 — [架构](architecture.md)，
-[用户指南](user-guide.md) 和 `agentsync --help` — 将卡入到位。
+[用户指南](user-guide.md) 和 `agent-assistant --help` — 将卡入到位。
 
 ---
 
 ## 三态模型
 
-agentsync 所做的一切都是对同一对象的三种状态进行比较
+agent-assistant 所做的一切都是对同一对象的三种状态进行比较
 逻辑事物（MCP 服务器、内存文件、插件的斜杠命令）：
 
 |状态|它是什么 |它住在哪里|
 |---|---|---|
-| **来源** | *你*犯了什么——意图。 | `~/.agentsync/`（您拥有的 git 存储库）|
+| **来源** | *你*犯了什么——意图。 | `~/.agent-assistant/`（您拥有的 git 存储库）|
 | **目标** |对于给定代理，源*呈现给*什么，在应用时在内存中新鲜计算。 |磁盘上无处可寻 — 它是暂时的 |
 | **目的地** |现在每个代理的本机配置中*实际上在磁盘上*是什么。 | `~/.claude.json`、`~/.config/opencode/`、... |
 
@@ -25,7 +25,7 @@ agentsync 所做的一切都是对同一对象的三种状态进行比较
 
 ```
    Source                Target                 Destination
-  ~/.agentsync/   render   (in-memory)   write    ~/.claude/…
+  ~/.agent-assistant/   render   (in-memory)   write    ~/.claude/…
   hand-edited    ───────▶  per-agent    ───────▶  ~/.config/opencode/…
   TOML + .md               FileOps                native config files
        ▲                                                │
@@ -38,7 +38,7 @@ agentsync 所做的一切都是对同一对象的三种状态进行比较
 
 该模型的天才之处在于**漂移只是哈希比较**：
 
-- **漂移** — 自 agentsync 上次写入以来目的地发生了变化
+- **漂移** — 自 agent-assistant 上次写入以来目的地发生了变化
   (`hash(destination) ≠ hash(last-applied)`)。有些东西编辑了本机文件。
 - **来源更改** — 您编辑了规范来源
   (`hash(target) ≠ hash(last-applied)`)。正常的待定更改。
@@ -49,14 +49,14 @@ agentsync 所做的一切都是对同一对象的三种状态进行比较
 
 ## 核心术语
 
-### 规范来源 (`~/.agentsync/`)
+### 规范来源 (`~/.agent-assistant/`)
 您拥有并（可选）提交到 git 的单个目录。它容纳小，
 可手动编辑的 TOML 文件（每个文件一个 MCP 服务器，每个文件一个插件）以及
 记忆和技能的降价。 **技能**遵循[特工技能](https://agentskills.io)
 spec — 它是一个*目录* `skills/<name>/`，其唯一必需的成员是
 `SKILL.md` 以及任何捆绑的 `scripts/`、`references/`、`assets/` 或嵌套文件
 逐字携带（包括二进制），而不仅仅是 `SKILL.md`。覆盖
-带有 `AGENTSYNC_HOME` 的规范位置。
+带有 `AGENT_ASSISTANT_HOME` 的规范位置。
 **没有隐藏的内部表示** - 解析这些的 Go 结构体
 TOML 文件*是*规范模型。
 
@@ -68,24 +68,24 @@ TOML 文件*是*规范模型。
 意味着添加适配器——规范模式永远不会改变。
 
 ### 应用/渲染
-`agentsync apply` 运行 **渲染** 管道：加载源 → 解析
+`agent-assistant apply` 运行 **渲染** 管道：加载源 → 解析
 秘密 → 要求每个启用的适配器将模型投影到一组文件中
 操作 → 以原子方式写入它们 → 在状态中记录哈希值。适用的是
 **仅限本地且离线** - 它永远不会连接网络。渲染内存文件
 还可以在前面添加一个简短的**托管横幅**（命名文件，指向编辑
-返回 `.agentsync/memory/AGENTS.md` + `agentsync apply`)；它只生活在
+返回 `.agent-assistant/memory/AGENTS.md` + `agent-assistant apply`)；它只生活在
 渲染文件 - 在摄取/捕获时剥离，从未写入规范
 源 - 默认情况下处于打开状态（`[memory] banner = false` 选择退出）。
 
 ### 捕获/摄取/回写
 反方向。 **摄取** 将代理的本机配置读回到
-规范模型； **capture** 将其保留回 `~/.agentsync/`。就是这样
-`agentsync import`（将本机编辑拉入源）并协调
+规范模型； **capture** 将其保留回 `~/.agent-assistant/`。就是这样
+`agent-assistant import`（将本机编辑拉入源）并协调
 `[w]rite-back` 行动工作。所有回写渠道均通过一处
 (`internal/capture`) 因此秘密会被重新引用并且永远不会以明文形式泄漏。
 
 ### 漂移和三向分类器
-对于每个托管项目，agentsync 保存三个哈希值 — source (`H_src`)、
+对于每个托管项目，agent-assistant 保存三个哈希值 — source (`H_src`)、
 最后应用的（`H_applied`，来自州）和目的地（`H_dest`） - 和
 将该项目准确地分为九种情况之一：
 
@@ -93,18 +93,18 @@ TOML 文件*是*规范模型。
 |---|---|---|
 | **干净** |三人都同意|什么都没有|
 | **待定** |你改变了来源|编写新的源代码|
-| **漂移** |目的地已编辑 |覆盖它——没有备份，因为agentsync已经拥有它； `reconcile` 是保留编辑的方式 |
+| **漂移** |目的地已编辑 |覆盖它——没有备份，因为agent-assistant已经拥有它； `reconcile` 是保留编辑的方式 |
 | **收敛** | source 和 dest 更改为*相同*值 |静默刷新状态 |
 | **冲突** |源和目标更改为*不同的*值 |覆盖它——没有备份，同样的原因； `reconcile` 是合并编辑的方式 |
 | **新** |全新物品，磁盘上没有任何内容|创建 |
-| **外来碰撞** |预先存在的文件agentsync 未写入|备份它，然后写|
+| **外来碰撞** |预先存在的文件agent-assistant 未写入|备份它，然后写|
 | **孤儿** |从源中删除，仍在磁盘上 |删除，如果 `apply` 仍然回收那种文件 |
 | **孤儿漂流** |从源中删除，但目标也被编辑 |备份它，然后删除，如果 `apply` 仍然回收那种文件 |
 
 `apply` 从不阻止或提示其中任何一个 - 它总是完成运行。
 只有 **foreign-collision** 和 **orphan-drifted** 在之前获得每个文件的备份
 写入/删除：这是目的地保存内容的两种情况
-agentsync 尚未拥有状态。 **漂移**和**冲突**是
+agent-assistant 尚未拥有状态。 **漂移**和**冲突**是
 根据定义已经属于国有，因此编写者的每个文件备份路径会跳过
 它们并直接覆盖 - 手动编辑完全丢失，没有
 保留每个文件的副本。 **孤儿**/**孤儿漂流**用“如果
@@ -120,14 +120,14 @@ agentsync 尚未拥有状态。 **漂移**和**冲突**是
 项目范围，因此项目范围漂移/冲突覆盖不会自动
 恢复超出您自己对目标的源控制。
 
-`agentsync status` 的格式化仪表板将 **融合** 项目显示为
+`agent-assistant status` 的格式化仪表板将 **融合** 项目显示为
 **干净** - 两者都意味着 `apply` 没有什么可做的，并且区别
 上面是分类器和 `status --json` 需要的簿记，而不是
 人类扫描报告受益匪浅。 `status --legend` 打印此表
 （作为 CLI 参考）； `status --json` 始终报告真实的类别。
 
 对于结构化文件（JSON/JSONC/TOML，由
-JSON 指针）和 **每个文件** 对于其他一切。密钥agentsync从未写入
+JSON 指针）和 **每个文件** 对于其他一切。密钥agent-assistant从未写入
 是 **外键** - 浮出水面以提高意识，但从未接触过。
 
 ### 调和
@@ -139,14 +139,14 @@ JSON 指针）和 **每个文件** 对于其他一切。密钥agentsync从未写
 
 ### 范围和项目源代码树
 配置适用于**用户**范围（整台机器）或**项目**范围（一台
-回购）。存储库通过在其根部保存 `.agentsync/` **源树** 来选择加入 -
-与 `~/.agentsync/` 相同的磁盘布局（`agentsync.toml` 加 `mcp/`，
+回购）。存储库通过在其根部保存 `.agent-assistant/` **源树** 来选择加入 -
+与 `~/.agent-assistant/` 相同的磁盘布局（`agent-assistant.toml` 加 `mcp/`，
 `skills/`、`subagents/`、`commands/`、`hooks/`、`lsp/`、`memory/`）。将其搭成脚手架
-`agentsync init --scope project`；提交以与以下人员共享项目代理配置
+`agent-assistant init --scope project`；提交以与以下人员共享项目代理配置
 合作者。项目范围始终是**显式选择加入** — 通过 `--scope
 project`（从树的 cwd 向上走）或 `--project <path>`。命令默认值
 **用户**范围；唯一的例外是在 *inside* a 中没有作用域的情况下运行
-项目树不明确，因此agentsync **提示**项目与用户（或者，当
+项目树不明确，因此agent-assistant **提示**项目与用户（或者，当
 非交互式/`--no-input`，错误而不是猜测）。它从不默默无闻
 作用于它刚刚检测到的树。项目树**覆盖**到
 用户规范：项目条目替换具有相同 ID/名称的用户条目，新的
@@ -156,16 +156,16 @@ project`（从树的 cwd 向上走）或 `--project <path>`。命令默认值
 在每个协作者的机器上进行相同的渲染。一个声明没有的项目
 代理是每个范围感知渲染路径上的硬错误 -
 `apply`/`status`/`diff`/`reconcile`/`plugin upgrade`/`check`（声明代理
-与 `agentsync agent add <name> --scope project`); `import --scope project`
+与 `agent-assistant agent add <name> --scope project`); `import --scope project`
 保持可用于首先从本机配置引导树。一个
 项目 `plugins/<id>.toml` 与 `disabled = true`
 抑制存储库中该插件的组件。 （退役的M5单列
-`.agentsync.toml` 标记不再被读取； `agentsync init --scope project`
+`.agent-assistant.toml` 标记不再被读取； `agent-assistant init --scope project`
 打印如何迁移。）
 
 ### 秘密：`${secret:…}` 和 `${env:…}`
 规范源从不存储明文凭据。你写
-`${secret:github.token}` 或 `${env:HOME}`； agentsync **解决**这些在应用
+`${secret:github.token}` 或 `${env:HOME}`； agent-assistant **解决**这些在应用
 时间 — `${secret:…}` 来自年龄加密文件，`${env:…}` 来自
 环境。公共**接收者**密钥可以安全提交；私人的
 **身份**密钥是每台机器的并且永远不会为您备份。
@@ -174,7 +174,7 @@ project`（从树的 cwd 向上走）或 `--project <path>`。命令默认值
 > 进入规范源。类型系统强制执行此操作 — 请参阅
 > [架构](architecture.md#8-secrets--how-the-leak-is-prevented) 和 `CLAUDE.md`。
 
-### 状态 (`~/.agentsync/.state/`)
+### 状态 (`~/.agent-assistant/.state/`)
 Gitignored 簿记：`targets.json`（最后应用的导致漂移的哈希值
 可能检测）、应用锁、两阶段写暂存目录、首次应用
 备份以及市场/插件缓存。键相对于 `${HOME}` 存储，因此
@@ -183,8 +183,8 @@ Gitignored 簿记：`targets.json`（最后应用的导致漂移的哈希值
 ### 目标git备份（回滚历史记录）
 （可选）每个 **用户范围目标目录** (`~/.claude`, `~/.codex`, …) 获取
 它的**自己的仅限本地 git 存储库**：`apply` 在每次之后记录一个检查点提交
-run 会更改那里的托管文件，并且 `agentsync revert` 将目录回滚到
-之前的检查站。这与 `.state/` 不同 — `.state/` 是 agentsync 的
+run 会更改那里的托管文件，并且 `agent-assistant revert` 将目录回滚到
+之前的检查站。这与 `.state/` 不同 — `.state/` 是 agent-assistant 的
 操作内存（漂移散列、窄上限的外部冲突备份），
 而这些存储库是持久的、可浏览的、可恢复的回滚历史记录
 *渲染的目标文件*。他们受以下机构管辖
@@ -204,8 +204,8 @@ ACL（不是模式位）是那里的边界。请参阅 `apply`/`revert`
 每个目标代理，这是扇出发生的地方：安装一次，登陆每个
 支持该组件的已启用代理。
 
-**应用扇出组件，而不是插件本身。** agentsync 拥有
-`~/.agentsync/plugins/` 中的插件并将每个插件的*组件*写入
+**应用扇出组件，而不是插件本身。** agent-assistant 拥有
+`~/.agent-assistant/plugins/` 中的插件并将每个插件的*组件*写入
 代理的本机路径（技能到 `~/.claude/skills/<name>/`，MCP 到
 `mcpServers`等）。它故意不写入启用元数据
 （Claude 的 `enabledPlugins`、Codex 的 `[plugins."x@y"]`）返回特工的
@@ -237,7 +237,7 @@ ACL（不是模式位）是那里的边界。请参阅 `apply`/`revert`
 传送同名组件会在一个路径上呈现两个文件 - 因此
 插件提供的子代理、技能或命令呈现为 `<plugin>-<name>`：
 `feature-dev` 的 `code-reviewer` 着陆为 `feature-dev-code-reviewer`。组件
-您在 `~/.agentsync/` 中手工创作的内容永远不会被重命名。插件的派生名称可以
+您在 `~/.agent-assistant/` 中手工创作的内容永远不会被重命名。插件的派生名称可以
 仍然落在你的一个上（映射不是单射的）； Agentsync 报告称
 冲突点名双方，而不是让任何一方默默获胜。参见
 [architecture.md § 插件组件命名空间](architecture.md#plugin-component-namespacing)。

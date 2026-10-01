@@ -11,7 +11,7 @@
   历史、权限漂移、嵌套的外部存储库、模式剥离档案）。
 - **推出七个未经测试的特工安全带**（windsurf、roo、cline、继续、
   双子座、光标、法典 — 超出往返测试的）
-  agentsync-rendered 配置并记录每个代理 F5 重新读取的判决。
+  agent-assistant-rendered 配置并记录每个代理 F5 重新读取的判决。
 - 测量 `HasNestedRepoBelow` 全树行走的**挂钟成本**
   大型 IDE 目录。
 - 为问题附上**书面质量检查报告**。

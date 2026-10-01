@@ -292,6 +292,7 @@ export interface VerifyMcpInAgentRequest {
   mcpId: string;
   agent: string;
   runtimeCheck?: boolean;
+  testTarget?: string;
 }
 
 export interface CredentialConflict {
@@ -307,13 +308,19 @@ export interface RuntimeDetail {
   /** 测试协议类型："stdio" | "http" */
   protocol: string;
   /** 响应耗时（毫秒），可选 */
-  latencyMs?: number;
+  latencyMs?: number | null;
   /** MCP server 声明的工具数量 */
-  toolCount?: number;
+  toolCount?: number | null;
   /** MCP server 的名称（来自 initialize 响应） */
-  serverName?: string;
+  serverName?: string | null;
   /** 详细错误或诊断信息 */
-  error?: string;
+  error?: string | null;
+  checkedAt: string;
+  checks: Array<{
+    stage: "connection" | "tools" | "function";
+    status: "passed" | "failed" | "not-run";
+    message: string;
+  }>;
 }
 
 export interface VerifyMcpInAgentResult {

@@ -435,6 +435,8 @@ pub(crate) struct VerifyMcpInAgentRequest {
     pub(crate) agent: String,
     #[serde(default)]
     pub(crate) runtime_check: bool,
+    #[serde(default)]
+    pub(crate) test_target: Option<String>,
 }
 
 /// 凭据字段在 agent 配置与 canonical 配置之间的值差异
@@ -462,6 +464,16 @@ pub(crate) struct RuntimeDetail {
     pub(crate) server_name: Option<String>,
     /// 详细错误或诊断信息
     pub(crate) error: Option<String>,
+    pub(crate) checked_at: String,
+    pub(crate) checks: Vec<RuntimeCheck>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RuntimeCheck {
+    pub(crate) stage: String,
+    pub(crate) status: String,
+    pub(crate) message: String,
 }
 
 #[derive(Clone, Debug, Serialize)]

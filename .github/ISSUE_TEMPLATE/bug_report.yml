@@ -1,5 +1,5 @@
 name: Bug report
-description: Something agentsync did wrong or unexpectedly.
+description: Something agent-assistant did wrong or unexpectedly.
 labels: ["bug"]
 body:
   - type: markdown
@@ -10,9 +10,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: agentsync version
-      description: Output of `agentsync --version`.
-      placeholder: "agentsync v1.0.0 (commit abc1234, built …)"
+      label: agent-assistant version
+      description: Output of `agent-assistant --version`.
+      placeholder: "agent-assistant v1.0.0 (commit abc1234, built …)"
     validations:
       required: true
   - type: dropdown
@@ -52,8 +52,8 @@ body:
       label: Steps to reproduce
       description: The exact commands you ran, in order.
       placeholder: |
-        1. agentsync mcp add github --command npx --args "-y,@modelcontextprotocol/server-github"
-        2. agentsync apply
+        1. agent-assistant mcp add github --command npx --args "-y,@modelcontextprotocol/server-github"
+        2. agent-assistant apply
         3. ...
       render: shell
     validations:
@@ -62,7 +62,7 @@ body:
     id: config
     attributes:
       label: Relevant config
-      description: The relevant snippet of your `~/.agentsync/` files. Redact secrets.
+      description: The relevant snippet of your `~/.agent-assistant/` files. Redact secrets.
       render: toml
     validations:
       required: false

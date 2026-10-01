@@ -18,8 +18,8 @@ writes, Tauri command responses, and signed updates.
 
 ### Canonical configuration and secrets
 
-Canonical configuration lives in `~/.agentsync/` and optional project
-`.agentsync/` trees. MCP credentials are stored in plaintext as explicitly
+Canonical configuration lives in `~/.agent-assistant/` and optional project
+`.agent-assistant/` trees. MCP credentials are stored in plaintext as explicitly
 entered or imported by the user. The local Tauri API returns those values to
 the credential editor and conflict view, and adapters write them to the selected
 Agent's native file. Canonical MCP writes use owner-only permissions on Unix.
@@ -28,6 +28,14 @@ resolve them or consider a reference equal to a literal credential. Endpoint
 summaries remain redacted and must not overwrite real runtime fields when saving
 credentials. Do not include real credentials in logs, fixtures, documentation,
 or public repository commits.
+
+MCP tests use the selected native command, environment, endpoint and headers.
+After initialization and tool discovery, only defined read-only probes may run:
+F2C image export for a supplied Figma node, or Chrome browser page listing.
+Unknown tools are never invoked automatically. Tool failures, missing targets
+and incomplete responses cannot be reported as functional success. Diagnostic
+messages redact configured credentials and omit signed image URLs; a successful
+probe does not establish that an Agent application has invoked the MCP.
 
 ### Filesystem writes
 

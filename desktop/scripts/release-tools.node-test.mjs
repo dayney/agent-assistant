@@ -308,7 +308,7 @@ test("release config CLI reads the tracked updater public key", () => {
 });
 
 test("creates latest.json from both signed platform artifacts", () => {
-  const root = mkdtempSync(join(tmpdir(), "agentsync-updater-"));
+  const root = mkdtempSync(join(tmpdir(), "agent-assistant-updater-"));
   const macDirectory = join(root, "macos");
   const windowsDirectory = join(root, "windows");
   mkdirSync(macDirectory);
@@ -353,7 +353,7 @@ test("creates latest.json from both signed platform artifacts", () => {
 });
 
 test("uses the workflow repository for updater artifact URLs", () => {
-  const root = mkdtempSync(join(tmpdir(), "agentsync-updater-"));
+  const root = mkdtempSync(join(tmpdir(), "agent-assistant-updater-"));
   writeFileSync(join(root, "agent-assistant.app.tar.gz"), "mac");
   writeFileSync(
     join(root, "agent-assistant.app.tar.gz.sig"),
@@ -385,7 +385,7 @@ test("uses the workflow repository for updater artifact URLs", () => {
 });
 
 test("refuses an incomplete updater manifest", () => {
-  const root = mkdtempSync(join(tmpdir(), "agentsync-updater-"));
+  const root = mkdtempSync(join(tmpdir(), "agent-assistant-updater-"));
   writeFileSync(join(root, "agent-assistant.app.tar.gz"), "mac");
   writeFileSync(join(root, "agent-assistant.app.tar.gz.sig"), "signature");
 
@@ -403,7 +403,7 @@ test("refuses an incomplete updater manifest", () => {
 });
 
 test("refuses multiple signed updater artifacts for one platform", () => {
-  const root = mkdtempSync(join(tmpdir(), "agentsync-updater-"));
+  const root = mkdtempSync(join(tmpdir(), "agent-assistant-updater-"));
   writeFileSync(join(root, "agent-assistant.app.tar.gz"), "mac");
   writeFileSync(
     join(root, "agent-assistant.app.tar.gz.sig"),
@@ -428,7 +428,7 @@ test("refuses multiple signed updater artifacts for one platform", () => {
 });
 
 test("ignores signatures that are not Tauri updater artifacts", () => {
-  const root = mkdtempSync(join(tmpdir(), "agentsync-updater-"));
+  const root = mkdtempSync(join(tmpdir(), "agent-assistant-updater-"));
   for (const [name, content] of [
     ["agent-assistant.app.tar.gz", "mac"],
     ["agent-assistant_1.2.3_x64-setup.exe", "windows"],

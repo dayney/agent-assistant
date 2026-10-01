@@ -58,11 +58,11 @@ server appears only once in the redacted native summary. Discovery does not
 import MCP definitions into the canonical source.
 
 The Desktop MCP view has three explicit layers. **Global base MCP** is the
-canonical source at `~/.agentsync/mcp/<id>.toml`; one definition is maintained
+canonical source at `~/.agent-assistant/mcp/<id>.toml`; one definition is maintained
 there and projected to selected Agents. **Agent-native MCP** is a de-duplicated
 read-only inventory grouped by the same id, runtime, endpoint, and credential
 references, with actual Agent targets listed once. **Project MCP** comes from
-project `.agentsync/mcp/` and stays project-local until the user selects
+project `.agent-assistant/mcp/` and stays project-local until the user selects
 **转为全局**. Promotion is locked and atomic, requires a known Recipe, and
 rejects an existing global server with a different definition instead of
 overwriting it. When importing from an Agent-native file, secret-like plaintext

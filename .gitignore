@@ -1,7 +1,7 @@
 /bin/
 /dist/
-/agentsync
-/agentsync.exe
+/agent-assistant
+/agent-assistant.exe
 /coverage.out
 /coverage.html
 /desktop/node_modules/

@@ -18,7 +18,7 @@
 - Preserve all pre-existing uncommitted Desktop updater and UI changes.
 - Do not add dependencies.
 - Do not commit, push, tag, or publish a release.
-- Update `.agentsync/memory/AGENTS.md`; do not hand-edit managed `AGENTS.md` or `CLAUDE.md`.
+- Update `.agent-assistant/memory/AGENTS.md`; do not hand-edit managed `AGENTS.md` or `CLAUDE.md`.
 
 ---
 
@@ -39,7 +39,7 @@ Create a Node test that resolves the repository root and asserts that these path
 ```js
 const removedPaths = [
   "website",
-  "cmd/agentsync",
+  "cmd/agent-assistant",
   "internal/cli",
   ".goreleaser.yaml",
   ".github/workflows/docs-publish.yml",
@@ -48,7 +48,7 @@ const removedPaths = [
 ];
 ```
 
-The same test reads `.github/workflows/ci.yml`, `.github/workflows/release.yml`, and `justfile`, then rejects active references to `website`, `docs-publish`, `goreleaser`, and `cmd/agentsync`.
+The same test reads `.github/workflows/ci.yml`, `.github/workflows/release.yml`, and `justfile`, then rejects active references to `website`, `docs-publish`, `goreleaser`, and `cmd/agent-assistant`.
 
 - [x] **Step 2: Run the test and verify RED**
 
@@ -67,10 +67,10 @@ Do not weaken the assertions to make the existing repository pass.
 ### Task 2: Remove CLI and website delivery surfaces
 
 **Files:**
-- Modify: `.agentsync/memory/AGENTS.md`
+- Modify: `.agent-assistant/memory/AGENTS.md`
 - Regenerate: `AGENTS.md`, `CLAUDE.md`
 - Delete: `website/`
-- Delete: `cmd/agentsync/`
+- Delete: `cmd/agent-assistant/`
 - Delete: `internal/cli/`
 - Delete: `.goreleaser.yaml`
 - Delete: `.github/workflows/docs-publish.yml`
@@ -90,7 +90,7 @@ Do not weaken the assertions to make the existing repository pass.
 
 Describe the Desktop architecture, retained package map, build/test commands,
 managed-file rule, documentation expectations, and updater invariants in
-`.agentsync/memory/AGENTS.md`. Run `go run ./cmd/agentsync diff --scope project`
+`.agent-assistant/memory/AGENTS.md`. Run `go run ./cmd/agent-assistant diff --scope project`
 first. Apply only when the output is limited to the intended managed memory;
 otherwise leave rendered files untouched and report the unrelated drift.
 

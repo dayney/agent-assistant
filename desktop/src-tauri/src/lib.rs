@@ -110,8 +110,12 @@ fn mcp_push_to_agent(request: PushMcpToAgentRequest) -> Result<PushMcpToAgentRes
 }
 
 #[tauri::command]
-fn mcp_verify_in_agent(request: VerifyMcpInAgentRequest) -> Result<VerifyMcpInAgentResult, String> {
-    Core::from_env()?.verify_mcp_in_agent(request)
+async fn mcp_verify_in_agent(
+    request: VerifyMcpInAgentRequest,
+) -> Result<VerifyMcpInAgentResult, String> {
+    tauri::async_runtime::spawn_blocking(move || Core::from_env()?.verify_mcp_in_agent(request))
+        .await
+        .map_err(|error| format!("MCP test worker failed: {error}"))?
 }
 
 pub fn run() {

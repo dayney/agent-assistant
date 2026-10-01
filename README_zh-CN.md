@@ -18,7 +18,7 @@ agent-assistant 是一个本地桌面应用程序，用于从单一规范数据�
 
 Core 核心逻辑嵌入在 Tauri 进程中。打包后的应用程序中不存在伴生进程 (companion process) 或 JSON-lines IPC 边界。
 
-用户的规范配置依然保留在 `~/.agentsync/` 中，项目的可选配置位于仓库的 `.agentsync/` 目录。桌面应用不会在内部维护第二套不同的配置模型。
+用户的规范配置依然保留在 `~/.agent-assistant/` 中，项目的可选配置位于仓库的 `.agent-assistant/` 目录。桌面应用不会在内部维护第二套不同的配置模型。
 
 在桌面应用中输入或导入的 MCP 凭据会作为字面量保存在规范配置文件中，在凭据视图内展示，并写入所选 Agent 的原生配置中。它们不会被转换为环境变量引用。配置检查比对的是实际值；点击 Test (测试) 按钮会启动原生的 MCP 配置并执行 `initialize` 握手。这只是验证启动和协议的连通性，并不是检查凭证是否拥有对每项服务操作的访问权限。
 
@@ -60,7 +60,7 @@ just lint            # Rust 代码格式化、Clippy 规则检查以及 TypeScri
 just ci              # 完整的本地验证关卡
 ```
 
-所有涉及文件系统写入的 Rust 测试都使用私有临时目录，绝不会修改真实的 `~/.agentsync/` 数据树。
+所有涉及文件系统写入的 Rust 测试都使用私有临时目录，绝不会修改真实的 `~/.agent-assistant/` 数据树。
 
 ## 自动更新
 
@@ -84,7 +84,7 @@ just release v0.1.0
 
 - `desktop/` 是唯一直接面向用户的产品级代码。
 - `desktop/src-tauri/src/core/` 包含了内嵌的 Rust 领域核心逻辑。
-- `.agentsync/` 是规范的项目级 Agent 配置文件存放地；生成的 Agent 文件不得直接手动修改。
+- `.agent-assistant/` 是规范的项目级 Agent 配置文件存放地；生成的 Agent 文件不得直接手动修改。
 - `origin-docs/` 与 `origin-docs-zh/` 属于项目的迁移记录与参考资料，并非本应用直接分发的产物。
 
 参阅 [`CONTRIBUTING.md`](CONTRIBUTING.md) 了解开发工作流，参阅 [`SECURITY.md`](SECURITY.md) 了解本地数据及应用更新的信任模型。

@@ -3,7 +3,7 @@
 - **状态：** 已接受 — 2026-05-24
 - **区域：**插件投影（`internal/marketplace/projection.go`）
 - **取代：** 中的严格模式语义
-  `docs/superpowers/specs/2026-05-04-agentsync-design.md`（§“严格模式”，第 212–217 行）
+  `docs/superpowers/specs/2026-05-04-agent-assistant-design.md`（§“严格模式”，第 212–217 行）
 
 ## 上下文
 

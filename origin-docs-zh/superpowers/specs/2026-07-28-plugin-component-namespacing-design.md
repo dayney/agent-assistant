@@ -4,14 +4,14 @@
 **状态：** 在头脑风暴中获得批准；经过四镜头对抗后修正
 审核 — 请参阅[修正案](#amendments-after-review)了解两个设计点
 这份文件最初是错误的。
-**问题：** [#211 — 跨插件子代理名称冲突无法解决 — Codex 错误命名了用户无法执行的补救措施](https://github.com/spxrogers/agentsync/issues/211)
+**问题：** [#211 — 跨插件子代理名称冲突无法解决 — Codex 错误命名了用户无法执行的补救措施](https://github.com/spxrogers/agent-assistant/issues/211)
 
 ---
 
 ## 总结
 
 两个已安装的插件，每个插件都有一个同名的组件
-`agentsync status`和`agentsync apply`退出1，并且每个都纠正错误
+`agent-assistant status`和`agent-assistant apply`退出1，并且每个都纠正错误
 建议是用户在结构上无法执行的一项。复制品有两个
 *官方库存*插件 - `feature-dev@claude-plugins-official` 和
 `pr-review-toolkit@claude-plugins-official` — 每次运输
@@ -21,7 +21,7 @@
 在投影时通过他们的插件**。 `feature-dev` + `code-reviewer` 呈现为
 `feature-dev-code-reviewer`； `pr-review-toolkit` + `code-reviewer` 呈现为
 `pr-review-toolkit-code-reviewer`。用户手动编写的组件
-`~/.agentsync/` 从未被重命名。
+`~/.agent-assistant/` 从未被重命名。
 
 ---
 
@@ -89,7 +89,7 @@ agent "claude" renders different content than an earlier agent for the same path
 *在*`resolveConflicts`之后运行，因此内部插件`dedupOrConflict`
 `reflect.DeepEqual` 比较不受影响。
 
-`ProjectInstalled` 共享 `projectOnePlugin`，因此 `agentsync plugin explain`
+`ProjectInstalled` 共享 `projectOnePlugin`，因此 `agent-assistant plugin explain`
 报告渲染生成的相同命名空间名称。
 
 ### 2.分隔符：`-`
@@ -116,7 +116,7 @@ agent "claude" renders different content than an earlier agent for the same path
 
 两者都是 `toml:"-"`。这些是文件支持的组件，其规范形式是
 磁盘上的文件，并且投影的组件永远不会写回
-`~/.agentsync/`，因此这两个字段都不会被序列化。
+`~/.agent-assistant/`，因此这两个字段都不会被序列化。
 
 安全对抗 `TestNewSecretFieldGuard`：该防护覆盖 `MCPServerSpec`，
 `LSPServerSpec`、`Hook` 及其包装器。子代理、技能和命令是

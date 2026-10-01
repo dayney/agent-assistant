@@ -6,7 +6,7 @@ Status: approved direction, pending implementation
 ## Goal
 
 Turn this repository into a Desktop-only product. The supported deliverable is
-the Tauri application for macOS ARM64 and Windows x64. The public `agentsync`
+the Tauri application for macOS ARM64 and Windows x64. The public `agent-assistant`
 CLI and the Astro documentation website stop being products and are removed.
 
 ## Chosen approach
@@ -46,7 +46,7 @@ The following are retained:
 The following are removed:
 
 - `website/`
-- `cmd/agentsync/`
+- `cmd/agent-assistant/`
 - `internal/cli/`
 - `.goreleaser.yaml`
 - CLI-only E2E and BDD suites
@@ -96,7 +96,7 @@ The root README becomes a Desktop product README. Security documentation keeps
 the canonical-file and updater trust boundaries. The changelog receives an
 Unreleased breaking-change entry without rewriting historical entries.
 
-The managed project memory is updated at its canonical `.agentsync/` source and
+The managed project memory is updated at its canonical `.agent-assistant/` source and
 re-rendered; generated `AGENTS.md` and `CLAUDE.md` are not edited directly.
 
 The repository currently has no CodeWiki configuration and no governance
@@ -108,7 +108,7 @@ gaps rather than recreated as part of this product cleanup.
 Implementation uses a structural regression test that fails while the removed
 CLI/site surfaces still exist. Completion requires fresh evidence for:
 
-- no `website/`, `cmd/agentsync/`, `internal/cli/`, or `.goreleaser.yaml`
+- no `website/`, `cmd/agent-assistant/`, `internal/cli/`, or `.goreleaser.yaml`
 - no active CI/release/task-runner dependency on those surfaces
 - `go test ./...` for the retained Go module
 - Desktop unit/release-tool tests
