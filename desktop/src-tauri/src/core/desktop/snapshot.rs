@@ -120,9 +120,19 @@ impl Core {
         snapshot
             .agents
             .sort_by(|left, right| left.name.cmp(&right.name));
-        let global_mcp_adapters = global_mcp_adapters(&snapshot.agents);
-        for server in &mut snapshot.global.mcp {
-            server.adapters = global_mcp_adapters.clone();
+        for server_item in &mut snapshot.global.mcp {
+            // 从 canonical 源找到对应的 McpServer，用于 Snapshot 层 hash 对比
+            let canonical_server = global_source
+                .mcp_servers
+                .iter()
+                .find(|s| s.id == server_item.server_id);
+            let adapters = global_mcp_adapters(
+                &snapshot.agents,
+                server_item.server_id.as_str(),
+                canonical_server,
+                &self.opts.native_root,
+            );
+            server_item.adapters = adapters;
         }
         snapshot.metrics.agents = snapshot.agents.len();
         snapshot.metrics.projects = snapshot.projects.len();
@@ -1241,6 +1251,9 @@ pub(super) fn parse_native_mcp_body(
                     headers: toml_string_map(
                         table.get("http_headers").or_else(|| table.get("headers")),
                     ),
+                    // 原生 Agent 配置没有 version/config_hash，这里读到的是其它 Agent 的配置
+                    version: 0,
+                    config_hash: String::new(),
                 });
             }
         }
@@ -1274,6 +1287,9 @@ pub(super) fn parse_native_mcp_body(
                     package: json_string(table, "package"),
                     env: json_string_map(table.get("env")),
                     headers: json_string_map(table.get("headers")),
+                    // 原生 Agent 配置没有 version/config_hash，这里读到的是其它 Agent 的配置
+                    version: 0,
+                    config_hash: String::new(),
                 });
             }
         }
@@ -1404,6 +1420,8 @@ fn mcp_summary(label: &str, server: &source::McpServer, source_kind: &str) -> Gl
             vec![McpAdapter {
                 agent: label.to_string(),
                 status: "native".to_string(),
+                sync_state: "unknown".to_string(),
+                pushed_config_hash: String::new(),
             }]
         } else {
             Vec::new()
@@ -1479,10 +1497,14 @@ fn consolidate_native_mcp(
                     McpAdapter {
                         agent: "antigravity-ide".to_string(),
                         status: "native".to_string(),
+                        sync_state: "unknown".to_string(),
+                        pushed_config_hash: String::new(),
                     },
                     McpAdapter {
                         agent: "antigravity-cli".to_string(),
                         status: "native".to_string(),
+                        sync_state: "unknown".to_string(),
+                        pushed_config_hash: String::new(),
                     },
                 ]);
                 if sources
@@ -1493,6 +1515,8 @@ fn consolidate_native_mcp(
                     item.adapters.push(McpAdapter {
                         agent: "antigravity".to_string(),
                         status: "native".to_string(),
+                        sync_state: "unknown".to_string(),
+                        pushed_config_hash: String::new(),
                     });
                 }
                 item.agents.sort();
@@ -1535,6 +1559,8 @@ fn project_mcp_summary(server: &source::McpServer, agents: &[String]) -> Project
             .map(|agent| McpAdapter {
                 agent: agent.clone(),
                 status: "project".to_string(),
+                sync_state: "unknown".to_string(),
+                pushed_config_hash: String::new(),
             })
             .collect(),
     }
@@ -1613,12 +1639,74 @@ fn credential_items(server: &source::McpServer) -> Vec<McpCredential> {
         .collect()
 }
 
-fn global_mcp_adapters(agents: &[AgentSummary]) -> Vec<McpAdapter> {
+/// 从 Agent 原生配置文件中读取 _agent_assistant_hash，与母版 config_hash 对比得到 sync_state。
+/// 这是 Snapshot 层快速对齐检测的核心逻辑：无需前端实时调用 verifyMcpInAgent。
+fn resolve_sync_state(
+    server: &source::McpServer,
+    agent: &str,
+    native_root: &Path,
+) -> (String, String) {
+    // unsupported 或无法解析 target，直接返回 unknown
+    let Ok((spec, target)) = super::mcp_adapter::resolve_target(native_root, agent) else {
+        return ("unknown".to_string(), String::new());
+    };
+    // Agent 配置文件不存在 → missing
+    if !target.physical_path.exists() {
+        return ("missing".to_string(), String::new());
+    }
+    // 读取文件内容，fs::read_to_string 自动跟随 symlink
+    let body = match fs::read_to_string(&target.physical_path) {
+        Ok(b) => b,
+        Err(_) => return ("unknown".to_string(), String::new()),
+    };
+    // 从 Agent 配置中读取 _agent_assistant_hash
+    let pushed_hash = match spec.format {
+        super::mcp_adapter::McpNativeFormat::Json => {
+            json5::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|root| {
+                    root["mcpServers"][&server.id]["_agent_assistant_hash"]
+                        .as_str()
+                        .map(String::from)
+                })
+                .unwrap_or_default()
+        }
+        super::mcp_adapter::McpNativeFormat::Toml => {
+            body.parse::<toml::Value>()
+                .ok()
+                .and_then(|root| {
+                    root["mcp_servers"][&server.id]["_agent_assistant_hash"]
+                        .as_str()
+                        .map(String::from)
+                })
+                .unwrap_or_default()
+        }
+    };
+    if pushed_hash.is_empty() {
+        return ("missing".to_string(), String::new());
+    }
+    // hash 一致 → synced；hash 不一致 → mismatch（母版已更新）
+    if pushed_hash == server.config_hash {
+        ("synced".to_string(), pushed_hash)
+    } else {
+        ("mismatch".to_string(), pushed_hash)
+    }
+}
+
+fn global_mcp_adapters(
+    agents: &[AgentSummary],
+    server_id: &str,
+    canonical_server: Option<&source::McpServer>,
+    native_root: &Path,
+) -> Vec<McpAdapter> {
     let mut result: Vec<McpAdapter> = Vec::new();
     for agent in agents {
         if agent.id == "antigravity" {
             // antigravity 展开为两个独立行：
-            // 1. Antigravity IDE （共享 mcp_config.json）
+            // 1. Antigravity IDE（共享 mcp_config.json）
+            let (sync_state_ide, pushed_hash_ide) = canonical_server
+                .map(|s| resolve_sync_state(s, "antigravity-ide", native_root))
+                .unwrap_or_else(|| ("unknown".to_string(), String::new()));
             result.push(McpAdapter {
                 agent: "antigravity-ide".to_string(),
                 status: match agent.capabilities.components.get("mcp").map(String::as_str) {
@@ -1627,8 +1715,13 @@ fn global_mcp_adapters(agents: &[AgentSummary]) -> Vec<McpAdapter> {
                     _ => "unverified",
                 }
                 .to_string(),
+                sync_state: sync_state_ide,
+                pushed_config_hash: pushed_hash_ide,
             });
             // 2. Antigravity 桌面 App（独立路径）
+            let (sync_state_app, pushed_hash_app) = canonical_server
+                .map(|s| resolve_sync_state(s, "antigravity", native_root))
+                .unwrap_or_else(|| ("unknown".to_string(), String::new()));
             result.push(McpAdapter {
                 agent: "antigravity".to_string(),
                 status: match agent.capabilities.components.get("mcp").map(String::as_str) {
@@ -1637,8 +1730,13 @@ fn global_mcp_adapters(agents: &[AgentSummary]) -> Vec<McpAdapter> {
                     _ => "unverified",
                 }
                 .to_string(),
+                sync_state: sync_state_app,
+                pushed_config_hash: pushed_hash_app,
             });
         } else {
+            let (sync_state, pushed_hash) = canonical_server
+                .map(|s| resolve_sync_state(s, &agent.id, native_root))
+                .unwrap_or_else(|| ("unknown".to_string(), String::new()));
             result.push(McpAdapter {
                 agent: agent.id.clone(),
                 status: match agent.capabilities.components.get("mcp").map(String::as_str) {
@@ -1648,9 +1746,13 @@ fn global_mcp_adapters(agents: &[AgentSummary]) -> Vec<McpAdapter> {
                     _ => "unverified",
                 }
                 .to_string(),
+                sync_state,
+                pushed_config_hash: pushed_hash,
             });
         }
     }
+    // 不使用 server_id 打印警告（上层调用方保证传入正确的 server_id）
+    let _ = server_id;
     result
 }
 

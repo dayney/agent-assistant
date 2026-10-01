@@ -108,6 +108,11 @@ pub(crate) struct McpCredential {
 pub(crate) struct McpAdapter {
     pub(crate) agent: String,
     pub(crate) status: String,
+    /// Snapshot 层 hash 比对结果，驱动前端按钮逻辑（无需前端再调 verifyMcpInAgent）
+    /// "synced" | "mismatch" | "missing" | "unsupported" | "unknown"
+    pub(crate) sync_state: String,
+    /// 上次推送写入 Agent 配置的 config_hash（从 _agent_assistant_hash 字段读取）
+    pub(crate) pushed_config_hash: String,
 }
 
 #[derive(Clone, Debug, Serialize)]

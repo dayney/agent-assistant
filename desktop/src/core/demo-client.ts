@@ -147,10 +147,10 @@ const mcp: GlobalMcpItem[] = [
     serverId: "github",
     credentials: [{ key: "GITHUB_TOKEN", source: "secret-vault", status: "configured", reference: "${secret:GITHUB_TOKEN}" }],
     adapters: [
-      { agent: "codex", status: "supported" },
-      { agent: "cursor", status: "supported" },
-      { agent: "gemini", status: "partial" },
-      { agent: "antigravity", status: "partial" },
+      { agent: "codex", status: "supported", syncState: "unknown", pushedConfigHash: "" },
+      { agent: "cursor", status: "supported", syncState: "unknown", pushedConfigHash: "" },
+      { agent: "gemini", status: "partial", syncState: "unknown", pushedConfigHash: "" },
+      { agent: "antigravity", status: "partial", syncState: "unknown", pushedConfigHash: "" },
     ],
   },
   {
@@ -171,10 +171,10 @@ const mcp: GlobalMcpItem[] = [
     serverId: "linear",
     credentials: [{ key: "LINEAR_API_KEY", source: "secret-vault", status: "configured", reference: "${secret:LINEAR_API_KEY}" }],
     adapters: [
-      { agent: "codex", status: "supported" },
-      { agent: "cursor", status: "supported" },
-      { agent: "gemini", status: "partial" },
-      { agent: "antigravity", status: "partial" },
+      { agent: "codex", status: "supported", syncState: "unknown", pushedConfigHash: "" },
+      { agent: "cursor", status: "supported", syncState: "unknown", pushedConfigHash: "" },
+      { agent: "gemini", status: "partial", syncState: "unknown", pushedConfigHash: "" },
+      { agent: "antigravity", status: "partial", syncState: "unknown", pushedConfigHash: "" },
     ],
   },
 ];
@@ -248,9 +248,9 @@ export function createDemoSnapshot(): WorkspaceSnapshot {
           serverId: "chrome-devtools",
           credentials: [],
           adapters: [
-            { agent: "antigravity", status: "native" },
-            { agent: "antigravity-ide", status: "native" },
-            { agent: "antigravity-cli", status: "native" },
+            { agent: "antigravity", status: "native", syncState: "unknown", pushedConfigHash: "" },
+            { agent: "antigravity-ide", status: "native", syncState: "unknown", pushedConfigHash: "" },
+            { agent: "antigravity-cli", status: "native", syncState: "unknown", pushedConfigHash: "" },
           ],
         },
         {
@@ -270,7 +270,7 @@ export function createDemoSnapshot(): WorkspaceSnapshot {
           canPromote: true,
           serverId: "f2c-mcp",
           credentials: [{ key: "personalToken", source: "environment", status: "configured", reference: "${env:personalToken}" }],
-          adapters: [{ agent: "antigravity", status: "native" }],
+          adapters: [{ agent: "antigravity", status: "native", syncState: "unknown", pushedConfigHash: "" }],
         },
       ],
       nativeMcp: [

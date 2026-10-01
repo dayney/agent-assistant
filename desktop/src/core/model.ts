@@ -78,6 +78,10 @@ export interface McpAdapter {
     | "unverified"
     | "native"
     | "project";
+  /** Snapshot 层 hash 对比结果，驱动前端按钮逻辑 */
+  syncState: "synced" | "mismatch" | "missing" | "unsupported" | "unknown";
+  /** 上次 push 写入 Agent 配置的 config_hash */
+  pushedConfigHash: string;
 }
 
 export interface ProjectMcpItem {

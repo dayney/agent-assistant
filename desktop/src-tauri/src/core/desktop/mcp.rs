@@ -221,6 +221,9 @@ impl Core {
                     server.env.insert(key.clone(), value.clone());
                 }
             }
+            // 每次保存自增 version，重算 config_hash（用于 Snapshot 层推送对齐检测）
+            server.version = server.version.saturating_add(1);
+            server.config_hash = server.compute_config_hash();
             source::write_mcp_server(&self.opts.home, &server)
                 .map_err(|error| format!("write global MCP {id}: {error}"))?;
             Ok(SaveMcpResult {
@@ -537,6 +540,13 @@ fn merge_json_mcp_entry(
     set_json_array(&mut entry, "args", &effective_args);
     set_json_map(&mut entry, "env", &server.env);
     set_json_map(&mut entry, "headers", &server.headers);
+    // 写入 _agent_assistant_hash：Snapshot 层读取此字段做快速 hash 比对，Agent 本身忽略此字段
+    if !server.config_hash.is_empty() {
+        entry.insert(
+            "_agent_assistant_hash".to_string(),
+            Value::String(server.config_hash.clone()),
+        );
+    }
     servers.insert(id.to_string(), Value::Object(entry));
     Ok(was_present)
 }
@@ -655,6 +665,13 @@ fn merge_toml_mcp_entry(
     set_toml_array(&mut entry, "args", &effective_args);
     set_toml_map(&mut entry, "env", &server.env);
     set_toml_map(&mut entry, "http_headers", &server.headers);
+    // 写入 _agent_assistant_hash：与 JSON 分支相同，用于 Snapshot 快速对比
+    if !server.config_hash.is_empty() {
+        entry.insert(
+            "_agent_assistant_hash".to_string(),
+            toml::Value::String(server.config_hash.clone()),
+        );
+    }
     servers.insert(id.to_string(), toml::Value::Table(entry));
     Ok(was_present)
 }

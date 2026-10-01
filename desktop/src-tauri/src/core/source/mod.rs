@@ -57,7 +57,33 @@ pub(crate) struct McpServer {
     pub(crate) package: String,
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) headers: BTreeMap<String, String>,
+    /// 母版版本号：每次 save_global_mcp 时自增，用于追踪 BaseInfo 迭代
+    pub(crate) version: u32,
+    /// 母版运行时内容的 SHA-256（command|url|args|env|headers）。
+    /// push 时写入 Agent 配置的 _agent_assistant_hash，Snapshot 层读取对比以确定 syncState。
+    pub(crate) config_hash: String,
 }
+
+impl McpServer {
+    /// 计算运行时字段的 config_hash，用于推送前后的一致性比对。
+    /// 哈希覆盖：command、url、args、env、headers（影响推送产物的所有字段）。
+    /// name/description/recipe 不影响 Agent 运行时行为，不纳入哈希。
+    pub(crate) fn compute_config_hash(&self) -> String {
+        let mut parts = vec![
+            format!("command={}", self.command),
+            format!("url={}", self.url),
+            format!("args={}", self.args.join(",")),
+        ];
+        for (k, v) in &self.env {
+            parts.push(format!("env.{}={}", k, v));
+        }
+        for (k, v) in &self.headers {
+            parts.push(format!("headers.{}={}", k, v));
+        }
+        crate::core::hash::sha256_hex(parts.join("|").as_bytes())
+    }
+}
+
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Canonical {
@@ -245,6 +271,12 @@ fn load_mcp_servers(home: &Path) -> Result<Vec<McpServer>, String> {
             package: table_string(server, "package"),
             env: string_table(server.get("env")),
             headers: string_table(server.get("headers")),
+            version: server
+                .get("version")
+                .and_then(toml::Value::as_integer)
+                .map(|v| v as u32)
+                .unwrap_or(0),
+            config_hash: table_string(server, "config_hash"),
         });
     }
     Ok(servers)
@@ -334,6 +366,11 @@ pub(crate) fn write_mcp_server(home: &Path, server: &McpServer) -> Result<(), St
     if !server.headers.is_empty() {
         table.insert("headers".to_string(), string_table_value(&server.headers));
     }
+    // version 和 config_hash：持久化 BaseInfo 版本追踪字段
+    table.insert("version".to_string(), toml::Value::Integer(server.version as i64));
+    if !server.config_hash.is_empty() {
+        table.insert("config_hash".to_string(), toml::Value::String(server.config_hash.clone()));
+    }
     // 保存编辑内容时合并完整磁盘文档，保留当前 UI/结构体不认识的字段。
     let path = home.join("mcp").join(format!("{id}.toml"));
     let mut root = match fs::read_to_string(&path) {
@@ -361,6 +398,8 @@ pub(crate) fn write_mcp_server(home: &Path, server: &McpServer) -> Result<(), St
         "args",
         "env",
         "headers",
+        "version",
+        "config_hash",
     ] {
         existing.remove(key);
     }
