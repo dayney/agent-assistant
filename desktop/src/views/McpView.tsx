@@ -754,8 +754,17 @@ function AgentAdapterRow({
   const [pushing, setPushing] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [checking, setChecking] = useState(mode !== "demo");
-  const [verifyStatus, setVerifyStatus] = useState<string | null>(null);
+  // 利用 Snapshot 已携带的 syncState 初始化，页面打开即显示正确状态，无需等待 verify
+  const syncStateToVerifyStatus = (s: McpAdapter["syncState"]): string | null => {
+    if (s === "synced") return "found";
+    if (s === "mismatch") return "mismatch";
+    if (s === "missing") return "missing";
+    return null;
+  };
+  const initialVerifyStatus = mode !== "demo" ? syncStateToVerifyStatus(adapter.syncState) : null;
+  // 如果 Snapshot 已提供状态，无需显示 loading 状态；否则等待异步 verify
+  const [checking, setChecking] = useState(mode !== "demo" && initialVerifyStatus === null);
+  const [verifyStatus, setVerifyStatus] = useState<string | null>(initialVerifyStatus);
   const [pushResult, setPushResult] = useState<string | null>(null);
   const [updateResult, setUpdateResult] = useState<string | null>(null);
   const [opError, setOpError] = useState("");
@@ -775,14 +784,16 @@ function AgentAdapterRow({
 
   const isDemoOrUnsupported = mode === "demo";
 
-  // 最小化局部验证：仅在 useEffect 里做轻量化静态检查（不连接 socket），取得 verifyStatus + mismatchedFields
+  // 后台验证：在 Snapshot 初始状态基础上做轻量化静态检查，刷新 verifyStatus + mismatchedFields
   useEffect(() => {
     if (mode === "demo") {
       setChecking(false);
       return;
     }
     let cancelled = false;
-    setChecking(true);
+    // 如果 Snapshot 已经提供了初始状态，在后台顧垄式刷新（不展示 loading）
+    const backgroundVerify = initialVerifyStatus !== null;
+    if (!backgroundVerify) setChecking(true);
     setRuntimeResult(null);
     void client
       .verifyMcpInAgent({ mcpId, agent: adapter.agent, runtimeCheck: false })
@@ -801,6 +812,7 @@ function AgentAdapterRow({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mcpId, adapter.agent, client, mode, configurationVersion]);
 
   const handlePush = useCallback(async () => {
