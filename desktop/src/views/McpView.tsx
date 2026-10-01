@@ -382,8 +382,10 @@ function McpRowDrawer({
             )}
             <div className="mcp-detail-adapters">
               {row.adapters.length ? row.adapters.map((adapter) => (
+                // ⚠️ [Bug Fix] 无稳定 key 导致折叠/展开时组件重建，所有 useState 重置，验证结果丢失
+                // 修复：使用 serverId:agent 作为稳定 key，保持组件实例存活
                 <AgentAdapterRow
-                  key={adapter.agent}
+                  key={`${row.serverId}:${adapter.agent}`}
                   mcpId={row.serverId}
                   testTarget={testTarget}
                   configurationVersion={JSON.stringify([row.endpoint, row.recipe, row.credentials])}
@@ -768,9 +770,12 @@ function AgentAdapterRow({
   const runtimeOutcome = currentRuntime ? mcpTestOutcome(currentRuntime.status, currentRuntime.detail) : null;
   // 冲突检测：待用户确认的凭据字段差异列表
   const [conflictsPending, setConflictsPending] = useState<CredentialConflict[] | null>(null);
+  // 变更原因：verify 返回的不一致字段列表，用于 mismatch 时展示具体变更原因
+  const [mismatchedFields, setMismatchedFields] = useState<string[]>([]);
 
   const isDemoOrUnsupported = mode === "demo";
 
+  // 最小化局部验证：仅在 useEffect 里做轻量化静态检查（不连接 socket），取得 verifyStatus + mismatchedFields
   useEffect(() => {
     if (mode === "demo") {
       setChecking(false);
@@ -784,6 +789,7 @@ function AgentAdapterRow({
       .then((result) => {
         if (!cancelled) {
           setVerifyStatus(result.status);
+          setMismatchedFields(result.mismatchedFields);
         }
       })
       .catch(() => {
@@ -896,6 +902,7 @@ function AgentAdapterRow({
     try {
       const result = await client.verifyMcpInAgent({ mcpId, agent: adapter.agent, runtimeCheck: true, testTarget });
       setVerifyStatus(result.status);
+      setMismatchedFields(result.mismatchedFields);
       setRuntimeResult({
         status: result.runtimeStatus, detail: result.runtimeDetail ?? null,
         target: testTarget, configurationVersion,
@@ -907,10 +914,16 @@ function AgentAdapterRow({
     }
   }, [mcpId, adapter.agent, client, testTarget, configurationVersion]);
 
-  const hasMatchingConfig = verifyStatus === "found";
+  // ⚠️ [Bug Fix] hasMatchingConfig 只判断 "found"，导致 "mismatch" 时仍显示「适配」而非「同步变更」
+  // 原因：mismatch = 文件存在但内容与 canonical 不一致，应显示「同步变更」而非「适配」
+  // 修复：分离「文件是否存在」和「是否完全一致」两个语义
+  const configFileExists = verifyStatus === "found" || verifyStatus === "mismatch";
+  const isFullySynced = verifyStatus === "found";
 
-  const dot = runtimeOutcome === "passed" && hasMatchingConfig
+  const dot = runtimeOutcome === "passed" && isFullySynced
     ? "🟢"
+    : verifyStatus === "mismatch"
+    ? "⚠️"
     : currentRuntime || verifyStatus === "parse-error"
     ? "🟡"
     : "⚫";
@@ -920,7 +933,7 @@ function AgentAdapterRow({
     "missing": "未配置",
     "file-missing": "配置文件不存在",
     "parse-error": "配置文件格式异常",
-    "mismatch": "配置内容不一致",
+    "mismatch": "配置已变更",
     "unsupported": "不支持自动写入",
   };
 
@@ -944,17 +957,28 @@ function AgentAdapterRow({
       </div>
       {!isDemoOrUnsupported && (
         <div className="mcp-adapter-btns">
-          {!checking && !hasMatchingConfig && (
+          {!checking && !configFileExists && (
             <button
               type="button"
               className="button button-primary button-small"
               disabled={pushing || updating || verifying}
               onClick={() => void handlePush()}
             >
-              {pushing ? "适配中…" : pushResult === "written" ? "✓ 已写入" : pushResult === "updated" ? "✓ 已更新" : "适配"}
+              {pushing ? "适配中…" : pushResult === "written" ? "✓ 已写入" : "适配"}
             </button>
           )}
-          {!checking && hasMatchingConfig && (
+          {!checking && configFileExists && !isFullySynced && (
+            <button
+              type="button"
+              className="button button-warning button-small"
+              title="母版配置已更新，点击同步到此 Agent"
+              disabled={pushing || updating || verifying}
+              onClick={() => void handleUpdate()}
+            >
+              {updating ? "同步中…" : "⚠️ 同步变更"}
+            </button>
+          )}
+          {!checking && isFullySynced && (
             <button
               type="button"
               className="button button-quiet button-small"
@@ -976,6 +1000,15 @@ function AgentAdapterRow({
         </div>
       )}
       {opError && <p className="mcp-adapter-error">{opError}</p>}
+      {/* 变更原因：mismatch 时展示具体变更字段，帮助用户了解"哪里变了"而不只是状态标签 */}
+      {verifyStatus === "mismatch" && mismatchedFields.length > 0 && (
+        <div className="mcp-mismatch-reason">
+          <span className="mcp-mismatch-label">母版已变更字段：</span>
+          {mismatchedFields.map((field) => (
+            <code key={field} className="mcp-mismatch-field">{field}</code>
+          ))}
+        </div>
+      )}
       {/* 冲突对比面板：agent 现有凭据值与 canonical 将写入值不一致时展示 */}
       {conflictsPending && conflictsPending.length > 0 && (
         <div className="mcp-credential-conflict-panel">

@@ -2939,6 +2939,43 @@ h2 {
   margin: 4px 0 0;
 }
 
+/* ═══ mismatch 变更原因面板 ═══ */
+.mcp-mismatch-reason {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  margin: 6px 0 0;
+  font-size: 0.72rem;
+}
+.mcp-mismatch-label {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.mcp-mismatch-field {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(234, 179, 8, 0.12);
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  color: #92400e;
+  font-size: 0.7rem;
+  font-family: var(--mono, monospace);
+}
+
+/* button-warning：用于 mismatch 时的「⚠️ 同步变更」按钮 */
+.button-warning {
+  background: rgba(234, 179, 8, 0.18);
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  color: #78350f;
+}
+.button-warning:hover:not(:disabled) {
+  background: rgba(234, 179, 8, 0.28);
+  border-color: rgba(234, 179, 8, 0.6);
+}
+
+
 /* ═══ 适配成功后的密钥提醒 Banner ═══ */
 .mcp-adapter-push-notice {
   width: 100%;
