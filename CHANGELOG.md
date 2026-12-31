@@ -6,24 +6,6 @@
 版本号遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 > **关于版本号的说明**
-> `v0.15.0` 及以后是 **Desktop 应用**阶段（Tauri + Rust Core + React）。
-> `v0.1.0` ~ `v0.14.0` 是**早期 CLI 工具**阶段（Go）。
-
-## [0.0.19] — 2026-09-19
-
-### 修复
-
-- **绑定自动更新到新仓库**
-- **提交 Desktop lockfile 修复远端依赖缓存**
-
-# Changelog
-
-本项目所有值得记录的变更都在这里。
-
-格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
-版本号遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
-
-> **关于版本号的说明**
 > `v0.15.0` 及以后是 **Desktop 应用**阶段（Tauri + Rust Core + React），对应本仓库 `main` 分支的持续迭代。
 > `v0.1.0` ~ `v0.14.0` 是**早期 CLI 工具**阶段（Go），记录了 agent-assistant 从第一行代码成长为支持 30+ Agent 的全功能同步工具的历程。
 
@@ -46,6 +28,15 @@
 - **本地 macOS 应用图标正确打包** — Tauri bundle 配置现在显式包含 macOS `.icns` 和跨平台 PNG/ICO 图标，避免本地 `.app` 显示默认占位图标。
 - **Windows Desktop Core 写入与路径输出跨平台兼容** — 原子替换会先关闭临时文件句柄，快照逻辑路径统一使用 `/`，golden fixture 在 CI 中固定使用 LF 换行。
 - **自动更新绑定当前 GitHub 仓库** — 更新检查地址与 `latest.json` 资产地址改为使用 `dayney/agent-assistant`，CI 会从 `GITHUB_REPOSITORY` 派生地址，避免继续访问迁移前的仓库。
+
+---
+
+## [0.0.19] — 2026-09-19
+
+### 修复
+
+- **绑定自动更新到新仓库**
+- **提交 Desktop lockfile 修复远端依赖缓存**
 
 ---
 
