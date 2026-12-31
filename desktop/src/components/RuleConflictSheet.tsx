@@ -16,6 +16,7 @@
  * 自动调用原生 dialog API（showModal/close）控制显示，无需外部手动控制。
  */
 import { useEffect, useRef } from "react";
+import { AlertTriangle, Download, FileCode2, ShieldAlert } from "lucide-react";
 import type { RuleTarget } from "../core/model";
 
 /** RuleConflictSheet 组件 Props */
@@ -99,20 +100,26 @@ export function RuleConflictSheet({
       >
         {conflict && (
           <>
-            <div className="dialog-heading">
-              <div>
-                <p className="eyebrow">Sync Blocked</p>
-                <h2 id="conflict-title">{conflict.agent} 存在未同步修改</h2>
+            <div className="dialog-heading sheet-heading">
+              <div className="sheet-title-row">
+                <span className="sheet-icon is-warning" aria-hidden="true">
+                  <AlertTriangle size={16} />
+                </span>
+                <div>
+                  <p className="eyebrow">Sync Blocked</p>
+                  <h2 id="conflict-title">{conflict.agent} 存在未同步修改</h2>
+                </div>
               </div>
             </div>
             <p className="dialog-copy">
               同步已经停止。先审查原生差异，再选择导入母版或继续到备份确认。
             </p>
-            {/* 展示冲突文件路径 */}
-            <code className="dialog-path">
-              {conflict.path || conflict.reason || "无目标路径"}
-            </code>
-            {/* 展示文件 diff 差异内容 */}
+            <div className="dialog-path-row">
+              <FileCode2 size={14} aria-hidden="true" />
+              <code className="dialog-path">
+                {conflict.path || conflict.reason || "无目标路径"}
+              </code>
+            </div>
             <pre className="diff-view">
               {conflict.diff || conflict.reason || "没有可显示的差异。"}
             </pre>
@@ -125,7 +132,6 @@ export function RuleConflictSheet({
               >
                 取消
               </button>
-              {/* 仅当目标 Agent 支持导入时显示「导入原生内容」按钮 */}
               {conflict.supported && (
                 <button
                   className="button button-secondary"
@@ -133,6 +139,7 @@ export function RuleConflictSheet({
                   disabled={busy}
                   onClick={onImportNative}
                 >
+                  <Download size={14} aria-hidden="true" />
                   导入原生内容
                 </button>
               )}
@@ -156,20 +163,24 @@ export function RuleConflictSheet({
         aria-labelledby="backup-title"
         onClose={onClose}
       >
-        <div className="dialog-heading">
-          <div>
-            <p className="eyebrow">Backup and Overwrite</p>
-            <h2 id="backup-title">备份并覆盖原生 Rule</h2>
+        <div className="dialog-heading sheet-heading">
+          <div className="sheet-title-row">
+            <span className="sheet-icon is-danger" aria-hidden="true">
+              <ShieldAlert size={16} />
+            </span>
+            <div>
+              <p className="eyebrow">Backup and Overwrite</p>
+              <h2 id="backup-title">备份并覆盖原生 Rule</h2>
+            </div>
           </div>
         </div>
         <p className="dialog-copy">
           此操作会先备份下列原生文件，再以当前母版覆盖。按 Return 不会执行覆盖。
         </p>
-        {/* 将被覆盖的所有 Agent 路径列表 */}
-        <ul>
+        <ul className="sheet-target-list">
           {blockedTargets.map((target) => (
             <li key={target.agent}>
-              <strong>{target.agent}</strong>{" "}
+              <strong>{target.agent}</strong>
               <code>{target.path || target.reason || "无目标路径"}</code>
             </li>
           ))}

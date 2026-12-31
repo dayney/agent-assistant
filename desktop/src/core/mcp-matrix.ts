@@ -539,7 +539,7 @@ export async function executeMatrixCellAction(
   return `已在 ${agentDisplayName(cell.targetAgent)} 启用 ${row.name}。`;
 }
 
-/** 解析逗号或换行分隔的命令参数（无复杂 shell 引号解析，直球拆分）。 */
+/** 解析空格或换行分隔的命令参数（无复杂 shell 引号解析，直球拆分）。 */
 export function parseArgsText(argsText: string): string[] {
   return argsText
     .split(/\r?\n/)

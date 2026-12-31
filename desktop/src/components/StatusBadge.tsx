@@ -44,11 +44,9 @@ const labels: Record<StatusValue, string> = {
  */
 export function StatusBadge({ value }: { value: StatusValue }) {
   return (
-    // CSS 类 status-${value} 用于在 app.css 中匹配对应颜色（绿/黄/红等）
     <span className={`status-badge status-${value}`}>
-      {/* 状态指示圆点（纯视觉，屏幕阅读器忽略） */}
-      <span aria-hidden="true" />
-      {labels[value]}
+      <span className="status-badge-dot" aria-hidden="true" />
+      <span>{labels[value]}</span>
     </span>
   );
 }

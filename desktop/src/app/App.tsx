@@ -7,7 +7,7 @@ import type { ApplyPreview, WorkspaceSnapshot } from "../core/model";
 import { TauriCoreClient } from "../core/tauri-client";
 import { createDesktopUpdateClient } from "../update/tauri-client";
 import { useAppUpdate } from "../update/useAppUpdate";
-import { navigationItems, type ViewId } from "./navigation";
+import { navigationGroups, navigationItems, type ViewId } from "./navigation";
 import { ActivityView } from "../views/ActivityView";
 import { AgentsView } from "../views/AgentsView";
 import { GlobalView } from "../views/GlobalView";
@@ -23,12 +23,6 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [ruleDirty, setRuleDirty] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2000);
-  }, []);
   // 始终使用真实 Tauri 后端，演示模式已移除
   const client = useMemo<CoreClient>(() => new TauriCoreClient(), []);
   const updaterEnabled =
@@ -89,6 +83,7 @@ export function App() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
+        <div className="sidebar-drag-strip" data-tauri-drag-region aria-hidden="true" />
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
             a
@@ -99,29 +94,44 @@ export function App() {
           </div>
         </div>
         <nav className="primary-nav" aria-label="主导航">
-          <span className="nav-label">工作区</span>
-          {navigationItems.map((item) => (
-            <button
-              key={item.id}
-              className={view === item.id ? "nav-item is-active" : "nav-item"}
-              type="button"
-              aria-label={item.label}
-              aria-current={view === item.id ? "page" : undefined}
-              title={item.label}
-              onClick={() => navigateTo(item.id)}
-            >
-              <span className="nav-icon" aria-hidden="true">
-                <NavigationIcon view={item.id} />
-              </span>
-              <span>{item.label}</span>
-              {item.id === "overview" && snapshot?.metrics.attention ? (
-                <b>{snapshot.metrics.attention}</b>
-              ) : null}
-            </button>
+          {navigationGroups.map((group) => (
+            <div className="nav-group" role="group" aria-label={group.label} key={group.id}>
+              <span className="nav-label">{group.label}</span>
+              {group.itemIds.map((id) => {
+                const item = navigationItems.find((entry) => entry.id === id);
+                if (!item) return null;
+                return (
+                  <button
+                    key={item.id}
+                    className={view === item.id ? "nav-item is-active" : "nav-item"}
+                    type="button"
+                    aria-label={item.label}
+                    aria-current={view === item.id ? "page" : undefined}
+                    title={item.label}
+                    onClick={() => navigateTo(item.id)}
+                  >
+                    <span className="nav-icon" aria-hidden="true">
+                      <NavigationIcon view={item.id} />
+                    </span>
+                    <span className="nav-text">{item.label}</span>
+                    {item.id === "overview" && snapshot?.metrics.attention ? (
+                      <b>{snapshot.metrics.attention}</b>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           ))}
         </nav>
         <div className="sidebar-footer">
-          <div className="connection-dot">
+          <div
+            className="connection-dot"
+            title={
+              snapshot
+                ? `已连接本机 Core：数据来自 ${snapshot.global.canonicalPath}、项目 Profile 和已检测的 Agent 原生配置`
+                : "正在连接本机 Core IPC"
+            }
+          >
             <span aria-hidden="true" /> Core IPC 模式
           </div>
           {updaterEnabled ? (
@@ -145,46 +155,19 @@ export function App() {
 
       <main className="main-content">
         <header className="topbar" data-tauri-drag-region>
-          <div className="breadcrumbs">
+          <div className="breadcrumbs" data-tauri-drag-region>
             <span>工作区</span>
             <span aria-hidden="true">/</span>
             <strong>{activeNav.label}</strong>
           </div>
-          <div className="topbar-actions">
-            <button
-              className="icon-button"
-              type="button"
-              aria-label="搜索"
-              title="搜索"
-              onClick={() => showToast("功能正在开发中")}
-            >
-              ⌕
-            </button>
-            <button
-              className="avatar-button"
-              type="button"
-              aria-label="打开账户菜单"
-              title="账户菜单"
-              onClick={() => showToast("功能正在开发中")}
-            >
-              K
-            </button>
-          </div>
+          {snapshot && (
+            <div className="topbar-meta" data-tauri-drag-region>
+              <span>{snapshot.metrics.agents} 个 Agent</span>
+              <span aria-hidden="true">·</span>
+              <span>{snapshot.metrics.projects} 个项目</span>
+            </div>
+          )}
         </header>
-        {toast && (
-          <div className="toast-notice" role="status" aria-live="polite">
-            {toast}
-          </div>
-        )}
-        {snapshot && (
-          <div className="core-banner" role="status">
-            <span aria-hidden="true">●</span>
-            <span>
-              <strong>已连接本机 Core</strong> 数据来自 `~/.agent-assistant`、项目
-              Profile 和已检测的 Agent 原生配置。
-            </span>
-          </div>
-        )}
         {updates.visible && (
           <UpdateNotice
             state={updates.state}

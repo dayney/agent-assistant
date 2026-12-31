@@ -29,7 +29,36 @@ export interface NavigationItem {
   description: string;
 }
 
-/** 应用侧边栏导航菜单项的完整有序列表，顺序即为菜单显示顺序 */
+/** 单个侧边栏分组元数据 */
+export interface NavigationGroup {
+  /** 分组唯一标识 */
+  id: "overview" | "assets" | "environment";
+  /** macOS Source List 分组标题 */
+  label: string;
+  /** 分组内包含的视图 ID 列表（引用 navigationItems 同源定义） */
+  itemIds: ViewId[];
+}
+
+/** 侧边栏 macOS Source List 分组定义 */
+export const navigationGroups: ReadonlyArray<NavigationGroup> = [
+  {
+    id: "overview",
+    label: "概览",
+    itemIds: ["overview", "activity"],
+  },
+  {
+    id: "assets",
+    label: "配置资产",
+    itemIds: ["rules", "mcp", "skills", "workflows", "hooks", "subagents"],
+  },
+  {
+    id: "environment",
+    label: "环境与项目",
+    itemIds: ["agents", "projects"],
+  },
+];
+
+/** 应用侧边栏导航菜单项的完整有序列表，顺序即为导出契约 */
 export const navigationItems: NavigationItem[] = [
   {
     id: "overview",
@@ -38,7 +67,7 @@ export const navigationItems: NavigationItem[] = [
   },
   {
     id: "rules",
-    label: "rules",
+    label: "Rules",
     description: "管理全局 AI 规则和纪律",
   },
   {

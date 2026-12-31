@@ -7,6 +7,7 @@
  * 使用场景：展示在全局视图侧边栏中，帮助用户理解"当前配置处于哪个层级"以及
  * 配置是如何从全局母版一路覆盖到最终渲染文件的。
  */
+import { ChevronRight } from "lucide-react";
 import type { ScopeKind } from "../core/model";
 
 /** 四个层级节点的中文显示标签 */
@@ -16,6 +17,8 @@ const labels: Record<ScopeKind, string> = {
   project: "项目",
   rendered: "已渲染",
 };
+
+const SCOPES: ReadonlyArray<ScopeKind> = ["global", "agent", "project", "rendered"];
 
 /**
  * 配置来源链路组件
@@ -27,27 +30,24 @@ export function ProvenanceChain({
 }: {
   active?: ScopeKind;
 }) {
-  // 四个固定层级，顺序代表配置继承的方向：global → agent → project → rendered
-  const scopes: ScopeKind[] = ["global", "agent", "project", "rendered"];
-  const activeIndex = scopes.indexOf(active);
+  const activeIndex = SCOPES.indexOf(active);
 
   return (
     <div className="provenance-chain" aria-label="配置来源链">
-      {scopes.map((scope, index) => (
+      {SCOPES.map((scope, index) => (
         <span className="provenance-step" key={scope}>
-          {/* 节点圆点：activeIndex 以内的节点加 is-active 高亮样式 */}
           <span
             className={
               index <= activeIndex
-                ? "provenance-node is-active"
-                : "provenance-node"
+                ? "provenance-pill is-active"
+                : "provenance-pill"
             }
-          />
-          {/* 节点标签文字 */}
-          <span>{labels[scope]}</span>
-          {/* 节点之间的连接线（最后一个节点后不渲染） */}
-          {index < scopes.length - 1 && (
-            <span className="provenance-line" aria-hidden="true" />
+          >
+            <span className="provenance-node" aria-hidden="true" />
+            <span>{labels[scope]}</span>
+          </span>
+          {index < SCOPES.length - 1 && (
+            <ChevronRight className="provenance-arrow" size={12} aria-hidden="true" />
           )}
         </span>
       ))}

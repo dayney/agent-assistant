@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { AlertCircle, ArrowUpCircle, CheckCircle2, RefreshCw, X } from "lucide-react";
 import type { UpdateState } from "../update/model";
 
 export function UpdateNotice({
@@ -31,7 +32,13 @@ export function UpdateNotice({
     <>
       <div className={`update-banner is-${state.status}`} role="status">
         <span className="update-indicator" aria-hidden="true">
-          {state.status === "error" ? "!" : "↑"}
+          {state.status === "error" ? (
+            <AlertCircle size={15} />
+          ) : state.status === "up-to-date" ? (
+            <CheckCircle2 size={15} />
+          ) : (
+            <ArrowUpCircle size={15} />
+          )}
         </span>
         <div className="update-copy">
           <strong>{updateTitle(state)}</strong>
@@ -46,7 +53,7 @@ export function UpdateNotice({
         </div>
         {state.status === "available" && state.candidate && (
           <button
-            className="button button-primary"
+            className="button button-primary button-small"
             type="button"
             onClick={() => dialogRef.current?.showModal()}
           >
@@ -55,10 +62,11 @@ export function UpdateNotice({
         )}
         {(state.status === "up-to-date" || state.status === "error") && (
           <button
-            className="button button-quiet"
+            className="button button-quiet button-small"
             type="button"
             onClick={() => void onCheck()}
           >
+            <RefreshCw size={13} aria-hidden="true" />
             重新检查
           </button>
         )}
@@ -70,7 +78,7 @@ export function UpdateNotice({
             title="关闭"
             onClick={onDismiss}
           >
-            ×
+            <X size={15} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -85,12 +93,17 @@ export function UpdateNotice({
             onDismiss();
           }}
         >
-          <div className="dialog-heading">
-            <div>
-              <p className="eyebrow">Desktop Update</p>
-              <h2 id="update-dialog-title">
-                更新到 v{state.candidate.version}
-              </h2>
+          <div className="dialog-heading sheet-heading">
+            <div className="sheet-title-row">
+              <span className="sheet-icon is-info" aria-hidden="true">
+                <ArrowUpCircle size={16} />
+              </span>
+              <div>
+                <p className="eyebrow">Desktop Update</p>
+                <h2 id="update-dialog-title">
+                  更新到 v{state.candidate.version}
+                </h2>
+              </div>
             </div>
             <button
               className="icon-button"
@@ -99,7 +112,7 @@ export function UpdateNotice({
               title="关闭"
               onClick={onDismiss}
             >
-              ×
+              <X size={15} aria-hidden="true" />
             </button>
           </div>
           <div className="update-release-notes">

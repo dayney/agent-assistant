@@ -1,9 +1,25 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowLeftRight,
+  CheckCircle2,
+  ChevronRight,
+  Eye,
+  FileCode2,
+  FileText,
+  FolderKanban,
+  Globe,
+  PanelRight,
+  RefreshCw,
+  Save,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RuleConflictSheet } from "../components/RuleConflictSheet";
 import type {
+  NativeRuleSource,
   RuleRequest,
   RuleScope,
   RuleTarget,
@@ -15,12 +31,46 @@ import {
   deriveRuleCommandState,
   toggleAgentSelection,
 } from "../core/rule-state";
+import "../styles/views-workspace.css";
 import type { GlobalViewProps } from "./GlobalView";
 
 type PendingScopeChange = { scope: RuleScope; projectPath: string };
 type PendingTransition =
   | { kind: "scope"; next: PendingScopeChange }
   | { kind: "projects" };
+type PillTone = "green" | "amber" | "red" | "muted" | "blue";
+
+const NATIVE_RULE_LABELS: Readonly<Record<string, string>> = {
+  antigravity: "Antigravity",
+  "antigravity-ide": "Antigravity IDE",
+  "antigravity-cli": "Antigravity CLI",
+  "cursor-account": "Cursor 账户规则",
+  "cursor-local": "Cursor 本机规则",
+  gemini: "Gemini CLI",
+};
+
+const NATIVE_RULE_STATE_META: Readonly<Record<NativeRuleSource["state"], { label: string; tone: PillTone }>> = {
+  present: { label: "已发现 · 未导入", tone: "blue" },
+  missing: { label: "未找到", tone: "muted" },
+  directory: { label: "目录已发现", tone: "blue" },
+  unavailable: { label: "本机不可读取", tone: "muted" },
+  empty: { label: "空文件", tone: "muted" },
+  unsafe: { label: "无法安全读取", tone: "red" },
+  unreadable: { label: "无法读取", tone: "red" },
+};
+
+const TARGET_STATUS_META: Readonly<Record<string, { label: string; tone: PillTone }>> = {
+  clean: { label: "已同步", tone: "green" },
+  pending: { label: "待更新", tone: "blue" },
+  new: { label: "新建", tone: "blue" },
+  converged: { label: "已收敛", tone: "green" },
+  drift: { label: "原生修改", tone: "amber" },
+  conflict: { label: "双向冲突", tone: "red" },
+  "foreign-collision": { label: "未托管文件", tone: "amber" },
+  "native-only": { label: "仅原生存在", tone: "amber" },
+  unsupported: { label: "不支持", tone: "muted" },
+  empty: { label: "无母版", tone: "muted" },
+};
 
 export function RulesView({
   snapshot,
@@ -45,14 +95,18 @@ export function RulesView({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [inspectorVisible, setInspectorVisible] = useState(true);
+  const [nativeExpanded, setNativeExpanded] = useState(false);
   const [nativePreview, setNativePreview] = useState<{
     agent: string;
     body: string;
   } | null>(null);
+
   const scopeDialogRef = useRef<HTMLDialogElement>(null);
+  const previewDialogRef = useRef<HTMLDialogElement>(null);
   const scopeInvokerRef = useRef<HTMLElement | null>(null);
   const conflictInvokerRef = useRef<HTMLButtonElement | null>(null);
   const commandHandlersRef = useRef<Record<string, () => void>>({});
+
   const request = useMemo<RuleRequest>(
     () => ({
       scope,
@@ -112,6 +166,12 @@ export function RulesView({
     if (pendingTransition && !dialog?.open) dialog?.showModal();
     if (!pendingTransition && dialog?.open) dialog.close();
   }, [pendingTransition]);
+
+  useEffect(() => {
+    const dialog = previewDialogRef.current;
+    if (nativePreview && !dialog?.open) dialog?.showModal();
+    if (!nativePreview && dialog?.open) dialog.close();
+  }, [nativePreview]);
 
   const run = useCallback(
     async (action: () => Promise<void>): Promise<void> => {
@@ -417,153 +477,255 @@ export function RulesView({
   }, []);
 
   const availableAgents = workspace?.availableAgents ?? [];
+  const discoveredRuleCount = snapshot.global.nativeRules.filter(
+    (rule) => rule.state === "present",
+  ).length;
+  const orderedNativeRules = useMemo(
+    () =>
+      snapshot.global.nativeRules
+        .slice()
+        .sort(
+          (left, right) =>
+            Number(right.state === "present") - Number(left.state === "present"),
+        ),
+    [snapshot.global.nativeRules],
+  );
+
   return (
-    <div className="rule-workbench">
-      <div className="rule-toolbar">
-        <div className="segmented" aria-label="Rule 范围">
-          <button
-            type="button"
-            className={scope === "global" ? "is-active" : ""}
-            onClick={(event) =>
-              requestScopeChange(
-                { scope: "global", projectPath },
-                event.currentTarget,
-              )
-            }
-          >
-            全局母版
-          </button>
-          <button
-            type="button"
-            className={scope === "project" ? "is-active" : ""}
-            title={
-              snapshot.projects.length === 0 ? "先导入项目" : undefined
-            }
-            onClick={(event) => handleProjectScope(event.currentTarget)}
-          >
-            项目母版
-          </button>
-        </div>
-        {scope === "project" && (
-          <label className="field-inline">
-            <span>项目</span>
-            <select
-              value={projectPath}
-              disabled={busy}
-              onChange={(event) =>
+    <div className="ws-rule-workbench">
+      <div className="ws-rule-toolbar">
+        <div className="ws-rule-toolbar-left">
+          <div className="ws-segmented" aria-label="Rule 范围">
+            <button
+              type="button"
+              className={scope === "global" ? "is-active" : ""}
+              onClick={(event) =>
                 requestScopeChange(
-                  { scope: "project", projectPath: event.target.value },
+                  { scope: "global", projectPath },
                   event.currentTarget,
                 )
               }
             >
-              {snapshot.projects.map((project) => (
-                <option value={project.path} key={project.path}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <code className="canonical-path">
-          {workspace?.document.canonicalPath ?? "读取中…"}
-        </code>
+              <Globe size={13} strokeWidth={1.75} aria-hidden="true" />
+              全局母版
+            </button>
+            <button
+              type="button"
+              className={scope === "project" ? "is-active" : ""}
+              title={snapshot.projects.length === 0 ? "先导入项目" : undefined}
+              onClick={(event) => handleProjectScope(event.currentTarget)}
+            >
+              <FolderKanban size={13} strokeWidth={1.75} aria-hidden="true" />
+              项目母版
+            </button>
+          </div>
+          {scope === "project" && (
+            <label className="ws-project-select">
+              <span>项目</span>
+              <select
+                value={projectPath}
+                disabled={busy}
+                onChange={(event) =>
+                  requestScopeChange(
+                    { scope: "project", projectPath: event.target.value },
+                    event.currentTarget,
+                  )
+                }
+              >
+                {snapshot.projects.map((project) => (
+                  <option value={project.path} key={project.path}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <code
+            className="ws-path-badge"
+            title={workspace?.document.canonicalPath ?? "读取中…"}
+          >
+            {workspace?.document.canonicalPath ?? "读取中…"}
+          </code>
+        </div>
+
+        <div className="ws-rule-toolbar-right">
+          <span
+            className={
+              commandState.dirty ? "ws-pill is-amber" : "ws-pill is-green"
+            }
+          >
+            <span className="ws-pill-dot" aria-hidden="true" />
+            {commandState.dirty ? "未保存" : "已保存"}
+          </span>
+          <button
+            className={
+              commandState.primaryAction === "save"
+                ? "button button-primary"
+                : "button button-secondary"
+            }
+            type="button"
+            disabled={!commandState.canSave}
+            onClick={handleSave}
+          >
+            <Save size={14} strokeWidth={1.75} aria-hidden="true" />
+            保存母版
+          </button>
+          <button
+            className={
+              commandState.primaryAction === "preview"
+                ? "button button-primary"
+                : "button button-secondary"
+            }
+            type="button"
+            disabled={!commandState.canPreview}
+            onClick={handlePreview}
+          >
+            <Eye size={14} strokeWidth={1.75} aria-hidden="true" />
+            预览同步
+          </button>
+          <button
+            className={
+              commandState.primaryAction === "sync"
+                ? "button button-primary"
+                : "button button-secondary"
+            }
+            type="button"
+            disabled={!commandState.canSync}
+            onClick={handleSync}
+          >
+            <ArrowLeftRight size={14} strokeWidth={1.75} aria-hidden="true" />
+            同步到 Agent
+          </button>
+          <button
+            type="button"
+            className={
+              inspectorVisible ? "ws-icon-toggle is-active" : "ws-icon-toggle"
+            }
+            aria-label={inspectorVisible ? "隐藏目标 Agent 面板" : "显示目标 Agent 面板"}
+            title={inspectorVisible ? "隐藏目标 Agent 面板" : "显示目标 Agent 面板"}
+            aria-pressed={inspectorVisible}
+            onClick={() => setInspectorVisible((visible) => !visible)}
+          >
+            <PanelRight size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
       </div>
+
       {error && (
-        <div className="inline-alert is-error" role="alert">
-          {error}
+        <div className="ws-alert is-error" role="alert">
+          <AlertCircle size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
       {message && (
-        <div className="inline-alert" role="status">
-          {message}
+        <div className="ws-alert is-success" role="status">
+          <CheckCircle2 size={15} strokeWidth={1.75} aria-hidden="true" />
+          <span>{message}</span>
         </div>
       )}
+
       {scope === "global" && (
-        <section className="native-rule-inventory" aria-labelledby="native-rule-title">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">Native Sources</p>
-              <h2 id="native-rule-title">原生全局规则</h2>
-            </div>
-            <div className="native-rule-actions">
-              <span className="target-count">
-                已发现 {snapshot.global.nativeRules.filter((rule) => rule.state === "present").length}
-                /{snapshot.global.nativeRules.length}
+        <section
+          className="ws-native-collapse"
+          aria-labelledby="native-rule-title"
+        >
+          <div className="ws-native-collapse-head">
+            <button
+              type="button"
+              className="ws-native-collapse-toggle"
+              aria-expanded={nativeExpanded}
+              onClick={() => setNativeExpanded((open) => !open)}
+            >
+              <ChevronRight
+                size={14}
+                strokeWidth={1.75}
+                className="ws-source-chevron"
+                aria-hidden="true"
+              />
+              <span id="native-rule-title">原生全局规则来源</span>
+              <span className="ws-pill is-muted">
+                已发现 {discoveredRuleCount}/{snapshot.global.nativeRules.length}
               </span>
+            </button>
+            <div className="ws-native-collapse-actions">
               {snapshot.mode === "real" && (
-                <button type="button" className="button button-quiet" disabled={busy} onClick={handleNativeRescan}>
-                  <RefreshCw size={16} aria-hidden="true" /> 重新扫描
+                <button
+                  type="button"
+                  className="button button-quiet button-small"
+                  disabled={busy}
+                  onClick={handleNativeRescan}
+                >
+                  <RefreshCw size={13} strokeWidth={1.75} aria-hidden="true" />
+                  重新扫描
                 </button>
               )}
             </div>
           </div>
-          <p className="native-source-note">
-            本机发现不等于已导入母版。
-            Antigravity、Antigravity IDE、Antigravity CLI 与 Gemini CLI 共用同一个全局 Rule 文件。
-          </p>
-          <div className="native-rule-list">
-            {snapshot.global.nativeRules.slice().sort((left, right) =>
-              Number(right.state === "present") - Number(left.state === "present"),
-            ).map((rule, index) => (
-              <div className="native-rule-row" key={`${rule.agent}:${rule.path}:${index}`}>
-                <strong>{nativeRuleLabel(rule.agent)}{rule.kind === "auxiliary" ? " · 附加" : ""}</strong>
-                <code title={rule.path || rule.reason}>{rule.path || rule.reason}</code>
-                <span title={rule.reason}>
-                  {rule.state === "present"
-                    ? "已发现 · 未导入"
-                    : rule.state === "missing"
-                      ? "未找到"
-                      : rule.state === "directory"
-                        ? "目录已发现"
-                      : rule.state === "unavailable"
-                        ? "本机不可读取"
-                        : rule.state === "empty"
-                          ? "空文件"
-                          : "无法安全读取"}
-                </span>
-                {rule.state === "present" && snapshot.mode === "real" && (
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    disabled={busy}
-                    onClick={() => handleNativePreview(rule.agent, rule.path)}
+
+          {nativeExpanded && (
+            <div className="ws-native-collapse-body">
+              <p className="ws-native-collapse-note">
+                本机发现不等于已导入母版。Antigravity、Antigravity IDE、Antigravity CLI 与 Gemini CLI 共用同一个全局 Rule 文件。
+              </p>
+              {orderedNativeRules.map((rule, index) => {
+                const stateMeta = NATIVE_RULE_STATE_META[rule.state];
+                return (
+                  <div
+                    className="ws-native-rule-row"
+                    key={`${rule.agent}:${rule.path}:${index}`}
                   >
-                    查看原文
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-          {nativePreview && (
-            <div className="native-rule-preview">
-              <div className="section-heading">
-                <h3>{nativeRuleLabel(nativePreview.agent)} · 原文</h3>
-                <button type="button" className="button button-secondary" onClick={() => setNativePreview(null)}>关闭</button>
-              </div>
-              <p>只读预览；尚未导入全局母版。</p>
-              <textarea readOnly aria-label={`${nativeRuleLabel(nativePreview.agent)} 原生规则原文`} value={nativePreview.body} />
+                    <strong>
+                      {nativeRuleLabel(rule.agent)}
+                      {rule.kind === "auxiliary" ? " · 附加" : ""}
+                    </strong>
+                    <code
+                      className="ws-path-badge"
+                      title={rule.path || rule.reason}
+                    >
+                      {rule.path || rule.reason}
+                    </code>
+                    <span className={`ws-pill is-${stateMeta.tone}`} title={rule.reason}>
+                      {stateMeta.label}
+                    </span>
+                    {rule.state === "present" && snapshot.mode === "real" ? (
+                      <button
+                        type="button"
+                        className="button button-secondary button-small"
+                        disabled={busy}
+                        onClick={() => handleNativePreview(rule.agent, rule.path)}
+                      >
+                        <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
+                        查看原文
+                      </button>
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
       )}
-      <div className="rule-editor-grid">
-        <section className="rule-editor-pane">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">Mother Rule</p>
-              <h2>母版 Rule</h2>
-            </div>
-            <span
-              className={
-                commandState.dirty ? "edit-state is-dirty" : "edit-state"
-              }
-            >
-              {commandState.dirty ? "未保存" : "已保存"}
+
+      <div
+        className={
+          inspectorVisible ? "ws-rule-grid" : "ws-rule-grid is-single"
+        }
+      >
+        <section className="ws-editor-surface">
+          <div className="ws-editor-head">
+            <span className="ws-editor-title">
+              <FileCode2 size={14} strokeWidth={1.75} aria-hidden="true" />
+              母版 Rule
+            </span>
+            <span className="ws-editor-hint">
+              Markdown
+              <span className="ws-kbd">⌘S</span>
             </span>
           </div>
           <textarea
-            className="rule-textarea"
+            className="ws-rule-textarea"
             value={body}
             onChange={(event) => {
               setBody(event.target.value);
@@ -574,123 +736,176 @@ export function RulesView({
             disabled={busy}
           />
           {workspace?.document.fragments.length ? (
-            <p className="fragment-note">
-              保留 fragments：{workspace.document.fragments.join("、")}
-            </p>
+            <div className="ws-editor-foot">
+              <span>
+                保留 fragments：{workspace.document.fragments.join("、")}
+              </span>
+            </div>
           ) : null}
-          <div className="rule-actions">
-            <button
-              className={
-                commandState.primaryAction === "save"
-                  ? "button button-primary"
-                  : "button button-secondary"
-              }
-              type="button"
-              disabled={!commandState.canSave}
-              onClick={handleSave}
-            >
-              保存母版
-            </button>
-            <button
-              className={
-                commandState.primaryAction === "preview"
-                  ? "button button-primary"
-                  : "button button-secondary"
-              }
-              type="button"
-              disabled={!commandState.canPreview}
-              onClick={handlePreview}
-            >
-              预览同步
-            </button>
-            <button
-              className={
-                commandState.primaryAction === "sync"
-                  ? "button button-primary"
-                  : "button button-secondary"
-              }
-              type="button"
-              disabled={!commandState.canSync}
-              onClick={handleSync}
-            >
-              同步到 Agent
-            </button>
-          </div>
         </section>
+
         {inspectorVisible && (
-          <aside className="rule-target-pane">
-            <div className="section-heading">
+          <aside className="ws-inspector" aria-label="目标 Agent">
+            <div className="ws-inspector-head">
               <div>
-                <p className="eyebrow">Targets</p>
+                <p className="ws-eyebrow">Targets</p>
                 <h2>目标 Agent</h2>
               </div>
-              <span className="target-count">{selectedAgents.length}</span>
+              <span className="ws-pill is-blue">{selectedAgents.length}</span>
             </div>
-            <div className="agent-selector">
-              {availableAgents.map((agent) => (
-                <label key={agent}>
-                  <input
-                    type="checkbox"
-                    checked={selectedAgents.includes(agent)}
-                    disabled={busy}
-                    onChange={(event) => {
-                      setSelectedAgents((current) =>
-                        toggleAgentSelection(
-                          current,
-                          agent,
-                          event.target.checked,
-                        ),
-                      );
-                      setPreviewKey(null);
-                    }}
-                  />
-                  <span>{agent}</span>
-                </label>
-              ))}
+
+            <div className="ws-agent-chips">
+              {availableAgents.map((agent) => {
+                const checked = selectedAgents.includes(agent);
+                return (
+                  <label
+                    className={
+                      checked ? "ws-agent-chip is-checked" : "ws-agent-chip"
+                    }
+                    key={agent}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      disabled={busy}
+                      onChange={(event) => {
+                        setSelectedAgents((current) =>
+                          toggleAgentSelection(
+                            current,
+                            agent,
+                            event.target.checked,
+                          ),
+                        );
+                        setPreviewKey(null);
+                      }}
+                    />
+                    <span>{agent}</span>
+                  </label>
+                );
+              })}
             </div>
-            <div className="target-preview">
-              {workspace?.targets.map((target) => (
-                <button
-                  type="button"
-                  className={
-                    target.blocked ? "target-row is-blocked" : "target-row"
-                  }
-                  key={target.agent}
-                  onClick={(event) =>
-                    target.blocked && openConflict(target, event.currentTarget)
-                  }
-                >
-                  <span className="target-agent">{target.agent}</span>
-                  <span className={`target-status status-${target.status}`}>
-                    {statusLabel(target.status)}
-                  </span>
-                  <code>{target.path || target.reason || "无目标路径"}</code>
-                </button>
-              ))}
+
+            <div className="ws-target-list">
+              {workspace?.targets.map((target) => {
+                const meta = TARGET_STATUS_META[target.status] ?? {
+                  label: target.status,
+                  tone: "muted" as PillTone,
+                };
+                return (
+                  <button
+                    type="button"
+                    className={
+                      target.blocked
+                        ? "ws-target-row is-blocked"
+                        : "ws-target-row"
+                    }
+                    key={target.agent}
+                    onClick={(event) =>
+                      target.blocked && openConflict(target, event.currentTarget)
+                    }
+                  >
+                    <div className="ws-target-row-top">
+                      <span className="ws-target-agent">
+                        {target.blocked && (
+                          <AlertTriangle
+                            size={13}
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        )}
+                        {target.agent}
+                      </span>
+                      <span className={`ws-pill is-${meta.tone}`}>
+                        {meta.label}
+                      </span>
+                    </div>
+                    <div className="ws-target-row-meta">
+                      <code
+                        className="ws-path-badge"
+                        title={target.path || target.reason || "无目标路径"}
+                      >
+                        {target.path || target.reason || "无目标路径"}
+                      </code>
+                      {target.blocked && (
+                        <ChevronRight
+                          size={13}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </aside>
         )}
       </div>
+
+      <dialog
+        ref={previewDialogRef}
+        className="ws-dialog ws-dialog-wide"
+        aria-labelledby="native-preview-title"
+        onClose={() => setNativePreview(null)}
+      >
+        {nativePreview && (
+          <>
+            <div className="ws-dialog-head">
+              <div>
+                <p className="ws-eyebrow">Read-Only Preview</p>
+                <h2 id="native-preview-title">
+                  {nativeRuleLabel(nativePreview.agent)} · 原文
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="ws-icon-toggle"
+                aria-label="关闭预览"
+                onClick={() => setNativePreview(null)}
+              >
+                <X size={15} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            <p className="ws-dialog-copy">只读预览；尚未导入全局母版。</p>
+            <textarea
+              className="ws-dialog-preview-text"
+              readOnly
+              aria-label={`${nativeRuleLabel(nativePreview.agent)} 原生规则原文`}
+              value={nativePreview.body}
+            />
+            <div className="ws-dialog-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setNativePreview(null)}
+              >
+                关闭
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
+
       <dialog
         ref={scopeDialogRef}
-        className="conflict-dialog"
+        className="ws-dialog"
         aria-labelledby="scope-change-title"
         onClose={closeScopeChange}
       >
-        <div className="dialog-heading">
+        <div className="ws-dialog-head">
           <div>
-            <p className="eyebrow">Unsaved Rule</p>
+            <p className="ws-eyebrow">Unsaved Rule</p>
             <h2 id="scope-change-title">先处理未保存的修改</h2>
           </div>
         </div>
-        <p className="dialog-copy">
+        <p className="ws-dialog-copy">
           保存会写入当前范围，然后
           {pendingTransition?.kind === "projects"
             ? "前往项目导入页"
             : "切换到所选范围"}
           。丢弃会放弃当前编辑内容。
         </p>
-        <div className="dialog-actions">
+        <div className="ws-dialog-actions">
           <button
             className="button button-secondary"
             type="button"
@@ -717,6 +932,7 @@ export function RulesView({
           </button>
         </div>
       </dialog>
+
       <RuleConflictSheet
         conflict={conflict}
         blockedTargets={blockedTargets}
@@ -736,31 +952,7 @@ function isTauri(): boolean {
 }
 
 function nativeRuleLabel(agent: string): string {
-  const labels: Record<string, string> = {
-    antigravity: "Antigravity",
-    "antigravity-ide": "Antigravity IDE",
-    "antigravity-cli": "Antigravity CLI",
-    "cursor-account": "Cursor 账户规则",
-    "cursor-local": "Cursor 本机规则",
-    gemini: "Gemini CLI",
-  };
-  return labels[agent] ?? agent;
-}
-
-function statusLabel(status: string): string {
-  const labels: Record<string, string> = {
-    clean: "已同步",
-    pending: "待更新",
-    new: "新建",
-    converged: "已收敛",
-    drift: "原生修改",
-    conflict: "双向冲突",
-    "foreign-collision": "未托管文件",
-    "native-only": "仅原生存在",
-    unsupported: "不支持",
-    empty: "无母版",
-  };
-  return labels[status] ?? status;
+  return NATIVE_RULE_LABELS[agent] ?? agent;
 }
 
 function errorText(cause: unknown): string {

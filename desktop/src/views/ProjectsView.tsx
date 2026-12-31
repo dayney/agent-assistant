@@ -1,15 +1,35 @@
+import {
+  AlertCircle,
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronRight,
+  FileText,
+  FolderKanban,
+  FolderOpen,
+  FolderPlus,
+  Plus,
+  Save,
+  Server,
+  Sparkles,
+} from "lucide-react";
 import { useState } from "react";
-import type { CoreClient } from "../core/client";
-import type { ProjectSummary, WorkspaceSnapshot } from "../core/model";
 import { ProvenanceChain } from "../components/ProvenanceChain";
 import { StatusBadge } from "../components/StatusBadge";
+import type { CoreClient } from "../core/client";
+import type { ProjectSummary, WorkspaceSnapshot } from "../core/model";
 import { useProjectImport } from "../hooks/useProjectImport";
+import "../styles/views-workspace.css";
 
 interface ProjectsViewProps {
   snapshot: WorkspaceSnapshot;
   client: CoreClient;
   onSnapshotRefresh: () => Promise<void>;
 }
+
+const MCP_CREDENTIAL_LABELS: Readonly<Record<string, string>> = {
+  configured: "凭据已引用",
+  "not-required": "无需 Token",
+};
 
 export function ProjectsView({
   snapshot,
@@ -61,80 +81,108 @@ export function ProjectsView({
   } = useProjectImport(client, snapshot, onSnapshotRefresh);
 
   return (
-    <div className="view-stack">
-      <section className="page-heading page-heading-row">
-        <div>
-          <p className="eyebrow">Project Profiles</p>
-          <h1>项目</h1>
-          <p className="lede">手动导入项目，审查原生 Rule，再建立项目母版。</p>
+    <div className="ws-page">
+      <header className="ws-page-header">
+        <div className="ws-page-title-group">
+          <span className="ws-page-icon" aria-hidden="true">
+            <FolderKanban size={17} strokeWidth={1.75} />
+          </span>
+          <div>
+            <p className="ws-eyebrow">Project Profiles</p>
+            <h1>项目</h1>
+            <p className="ws-page-lede">
+              手动导入项目，审查原生 Rule，再建立项目母版。
+            </p>
+          </div>
         </div>
-      </section>
-      <section className="panel project-import-panel">
-        <div className="project-import-form">
-          <label>
-            <span>本机项目路径</span>
+        <div className="ws-header-stats">
+          <span className="ws-pill is-blue">
+            已纳管 {snapshot.projects.length} 个
+          </span>
+        </div>
+      </header>
+
+      <section className="ws-import-bar" aria-label="导入本机项目">
+        <div className="ws-import-form">
+          <div className="ws-input-wrap">
+            <FolderPlus size={15} strokeWidth={1.75} aria-hidden="true" />
             <input
+              aria-label="本机项目路径"
               value={projectPath}
               onChange={(event) => setProjectPath(event.target.value)}
               placeholder="/Users/name/git/work/project"
               disabled={busy}
             />
-          </label>
+          </div>
           <button
             className="button button-primary"
             type="button"
             onClick={handleImport}
             disabled={busy || !projectPath.trim()}
           >
+            <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
             导入项目
           </button>
         </div>
+
         {error && (
-          <div className="inline-alert is-error" role="alert">
-            {error}
+          <div className="ws-alert is-error" role="alert">
+            <AlertCircle size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>{error}</span>
           </div>
         )}
         {message && (
-          <div className="inline-alert" role="status">
-            {message}
+          <div className="ws-alert is-success" role="status">
+            <CheckCircle2 size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>{message}</span>
           </div>
         )}
+
         {imported && (
-          <div className="import-analysis">
-            <div className="source-evidence">
-              <div className="section-heading">
+          <div className="ws-import-analysis">
+            <div className="ws-evidence-col">
+              <div className="ws-section-head">
                 <div>
-                  <p className="eyebrow">Native Evidence</p>
+                  <p className="ws-eyebrow">Native Evidence</p>
                   <h2>原生 Rule 来源</h2>
                 </div>
-                <span className="target-count">{imported.sources.length}</span>
+                <span className="ws-pill is-muted">{imported.sources.length}</span>
               </div>
-              {imported.sources.length ? (
-                imported.sources.map((source) => (
-                  <div className="evidence-row" key={source.path}>
-                    <code>{source.path}</code>
-                    <span>{source.agents.join("、")}</span>
-                  </div>
-                ))
+              {imported.sources.length > 0 ? (
+                <div className="ws-evidence-list">
+                  {imported.sources.map((source) => (
+                    <div className="ws-evidence-row" key={source.path}>
+                      <FileText size={13} strokeWidth={1.75} aria-hidden="true" />
+                      <code className="ws-path-badge" title={source.path}>
+                        {source.path}
+                      </code>
+                      <span className="ws-pill is-blue">
+                        {source.agents.join("、")}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               ) : (
-                <p className="panel-note">
+                <p className="ws-inspector-note">
                   未发现已知 Agent 的项目 Rule 文件。
                 </p>
               )}
             </div>
-            <div className="proposal-pane">
-              <div className="section-heading">
+
+            <div className="ws-proposal-col">
+              <div className="ws-section-head">
                 <div>
-                  <p className="eyebrow">Reviewed Proposal</p>
+                  <p className="ws-eyebrow">Reviewed Proposal</p>
                   <h2>项目母版候选</h2>
                 </div>
                 {imported.sources.length > 0 && (
                   <button
-                    className="button button-secondary"
+                    className="button button-secondary button-small"
                     type="button"
                     onClick={handleAnalyze}
                     disabled={busy}
                   >
+                    <Sparkles size={13} strokeWidth={1.75} aria-hidden="true" />
                     {imported.needsAnalysis
                       ? "使用本机 Codex 分析"
                       : "生成一致候选"}
@@ -144,45 +192,54 @@ export function ProjectsView({
               {proposal ? (
                 <>
                   <textarea
-                    className="proposal-textarea"
+                    className="ws-proposal-textarea"
                     value={proposalBody}
                     onChange={(event) => setProposalBody(event.target.value)}
                     spellCheck={false}
                     aria-label="项目母版候选"
                   />
-                  <div className="proposal-meta">
+                  <div className="ws-proposal-meta">
                     <span>分析器：{proposal.analyzer}</span>
                     {proposal.notes.map((note) => (
                       <p key={note}>{note}</p>
                     ))}
                   </div>
-                  <div className="agent-selector compact">
-                    {detectedAgents.map((agent) => (
-                      <label key={agent}>
-                        <input
-                          type="checkbox"
-                          checked={selectedAgents.includes(agent)}
-                          onChange={(event) =>
-                            toggleAgent(agent, event.target.checked)
+                  <div className="ws-agent-chips">
+                    {detectedAgents.map((agent) => {
+                      const checked = selectedAgents.includes(agent);
+                      return (
+                        <label
+                          className={
+                            checked ? "ws-agent-chip is-checked" : "ws-agent-chip"
                           }
-                        />
-                        <span>{agent}</span>
-                      </label>
-                    ))}
+                          key={agent}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(event) =>
+                              toggleAgent(agent, event.target.checked)
+                            }
+                          />
+                          <span>{agent}</span>
+                        </label>
+                      );
+                    })}
                   </div>
-                  <div className="rule-actions">
+                  <div className="ws-editor-foot-actions">
                     <button
                       className="button button-primary"
                       type="button"
                       onClick={handleSaveProposal}
                       disabled={busy}
                     >
+                      <Save size={14} strokeWidth={1.75} aria-hidden="true" />
                       保存为项目母版
                     </button>
                   </div>
                 </>
               ) : (
-                <div className="proposal-empty">
+                <div className="ws-proposal-empty">
                   <strong>尚未生成候选</strong>
                   <p>分析不会写入项目；保存前可以完整修改候选内容。</p>
                 </div>
@@ -191,85 +248,110 @@ export function ProjectsView({
           </div>
         )}
       </section>
-      <div className="content-grid project-grid">
-        <section className="panel panel-main project-list-panel">
-          <div className="panel-header">
+
+      <div className="ws-master-detail">
+        <aside className="ws-project-sidebar" aria-label="已纳管项目列表">
+          <div className="ws-project-sidebar-head">
             <div>
-              <p className="eyebrow">已纳管</p>
+              <p className="ws-eyebrow">已纳管</p>
               <h2>{snapshot.projects.length} 个项目</h2>
             </div>
           </div>
-          <div className="project-list">
-            {snapshot.projects.map((item) => (
-              <ProjectRow
-                key={item.path}
-                project={item}
-                active={item.id === selected?.id}
-                onClick={() => setSelectedId(item.id)}
-              />
-            ))}
-          </div>
-        </section>
-        {selected && (
-          <aside className="panel panel-side project-detail">
-            <div className="detail-heading">
-              <div className="project-icon" aria-hidden="true">
-                {selected.name.slice(0, 1)}
+
+          {snapshot.projects.length === 0 ? (
+            <div className="ws-empty">
+              <span className="ws-empty-icon" aria-hidden="true">
+                <FolderOpen size={17} strokeWidth={1.6} />
+              </span>
+              <strong>暂无纳管项目</strong>
+              <p>在上方输入本机绝对路径以导入首个项目。</p>
+            </div>
+          ) : (
+            <div className="ws-project-list">
+              {snapshot.projects.map((item) => (
+                <ProjectRow
+                  key={item.path}
+                  project={item}
+                  active={item.id === selected?.id}
+                  onClick={() => setSelectedId(item.id)}
+                />
+              ))}
+            </div>
+          )}
+        </aside>
+
+        {selected ? (
+          <main className="ws-detail-panel" aria-label="项目详情">
+            <div className="ws-detail-head">
+              <div className="ws-detail-identity">
+                <span className="ws-project-glyph" aria-hidden="true">
+                  {selected.name.slice(0, 1)}
+                </span>
+                <div>
+                  <p className="ws-eyebrow">当前项目</p>
+                  <h2>{selected.name}</h2>
+                  <code className="ws-path-badge" title={selected.path}>
+                    {selected.path}
+                  </code>
+                </div>
               </div>
-              <div>
-                <p className="eyebrow">当前项目</p>
-                <h2>{selected.name}</h2>
-                <code>{selected.path}</code>
+              <div className="ws-detail-meta-right">
+                <StatusBadge value={selected.syncState} />
+                <span className="ws-inspector-note">
+                  更新于 {selected.updatedAt}
+                </span>
               </div>
             </div>
-            <StatusBadge value={selected.syncState} />
 
             <DetailSection label="Profile">
-              <strong>{selected.profile}</strong>
+              <span className="ws-detail-value">{selected.profile}</span>
             </DetailSection>
 
             <DetailSection label="技术栈">
-              <div className="tag-list">
-                {selected.stack.map((item) => (
-                  <span className="tag" key={item}>
-                    {item}
-                  </span>
-                ))}
-              </div>
+              {selected.stack.length === 0 ? (
+                <p className="ws-inspector-note">暂未识别技术栈标签。</p>
+              ) : (
+                <div className="ws-tag-list">
+                  {selected.stack.map((item) => (
+                    <span className="ws-tag" key={item}>
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              )}
             </DetailSection>
 
             <DetailSection label="绑定 Agent">
-              <div className="agent-chip-list">
-                {selected.agents.map((agent) => (
-                  <span className="agent-chip" key={agent}>
-                    <span className="agent-avatar mini" aria-hidden="true">
-                      {agent.slice(0, 1)}
+              {selected.agents.length === 0 ? (
+                <p className="ws-inspector-note">尚未绑定目标 Agent。</p>
+              ) : (
+                <div className="ws-tag-list">
+                  {selected.agents.map((agent) => (
+                    <span className="ws-pill is-blue" key={agent}>
+                      {agent}
                     </span>
-                    {agent}
-                  </span>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </DetailSection>
 
             <DetailSection label="项目 MCP">
               {selected.mcp.length === 0 ? (
-                <p className="panel-note">当前项目没有 MCP 候选。</p>
+                <p className="ws-inspector-note">当前项目没有 MCP 候选。</p>
               ) : (
-                <div className="project-mcp-list">
+                <div className="ws-project-mcp-list">
                   {selected.mcp.map((mcp) => (
-                    <div className="project-mcp-row" key={mcp.id}>
-                      <div>
-                        <strong>{mcp.name}</strong>
-                        <small>
-                          {mcp.recipe
-                            ? `Recipe：${mcp.recipe}`
-                            : "未声明 Recipe"}
-                          {mcp.credentialState === "configured"
-                            ? " · 凭据已引用"
-                            : mcp.credentialState === "not-required"
-                              ? " · 无需 Token"
-                              : " · 凭据需处理"}
-                        </small>
+                    <div className="ws-project-mcp-row" key={mcp.id}>
+                      <div className="ws-project-mcp-info">
+                        <Server size={14} strokeWidth={1.75} aria-hidden="true" />
+                        <div>
+                          <strong>{mcp.name}</strong>
+                          <small>
+                            {mcp.recipe ? `Recipe：${mcp.recipe}` : "未声明 Recipe"}
+                            {" · "}
+                            {MCP_CREDENTIAL_LABELS[mcp.credentialState] ?? "凭据需处理"}
+                          </small>
+                        </div>
                       </div>
                       <button
                         className="button button-secondary button-small"
@@ -277,22 +359,42 @@ export function ProjectsView({
                         onClick={() => void promoteProjectMcp(mcp.id)}
                         disabled={promotingId !== null}
                       >
+                        <ArrowUpRight size={13} strokeWidth={1.75} aria-hidden="true" />
                         {promotingId === mcp.id ? "处理中" : "转为全局"}
                       </button>
                     </div>
                   ))}
                 </div>
               )}
-              {mcpError && <p className="inline-alert is-error" role="alert">{mcpError}</p>}
-              {mcpMessage && <p className="panel-note" role="status">{mcpMessage}</p>}
-              <p className="panel-note">项目 MCP 只在本项目生效；提升后才进入全局 canonical，并由各 Agent 适配器统一生成。</p>
+              {mcpError && (
+                <div className="ws-alert is-error" role="alert">
+                  <AlertCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>{mcpError}</span>
+                </div>
+              )}
+              {mcpMessage && (
+                <div className="ws-alert is-success" role="status">
+                  <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>{mcpMessage}</span>
+                </div>
+              )}
+              <p className="ws-inspector-note">
+                项目 MCP 只在本项目生效；提升后才进入全局 canonical，并由各 Agent 适配器统一生成。
+              </p>
             </DetailSection>
 
-            <DetailSection label="生效路径" className="detail-source">
+            <DetailSection label="生效路径">
               <ProvenanceChain />
-              <p className="panel-note">最后更新 {selected.updatedAt}</p>
             </DetailSection>
-          </aside>
+          </main>
+        ) : (
+          <main className="ws-detail-panel ws-empty">
+            <span className="ws-empty-icon" aria-hidden="true">
+              <FolderKanban size={18} strokeWidth={1.6} />
+            </span>
+            <strong>未选中项目</strong>
+            <p>从左侧选择已纳管项目，或在上方导入本机项目查看详情。</p>
+          </main>
         )}
       </div>
     </div>
@@ -302,17 +404,15 @@ export function ProjectsView({
 function DetailSection({
   label,
   children,
-  className = "",
 }: {
   label: string;
   children: React.ReactNode;
-  className?: string;
 }) {
   return (
-    <div className={`detail-section ${className}`.trim()}>
-      <span className="detail-label">{label}</span>
+    <section className="ws-detail-section">
+      <span className="ws-detail-label">{label}</span>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -327,21 +427,24 @@ function ProjectRow({
 }) {
   return (
     <button
-      className={active ? "project-row is-active" : "project-row"}
+      className={active ? "ws-project-row is-active" : "ws-project-row"}
       type="button"
       onClick={onClick}
     >
-      <span className="project-icon" aria-hidden="true">
+      <span className="ws-project-glyph" aria-hidden="true">
         {project.name.slice(0, 1)}
       </span>
-      <span className="project-row-copy">
+      <span className="ws-project-row-copy">
         <strong>{project.name}</strong>
         <small>{project.path}</small>
       </span>
       <StatusBadge value={project.syncState} />
-      <span className="row-chevron" aria-hidden="true">
-        ›
-      </span>
+      <ChevronRight
+        size={14}
+        strokeWidth={1.75}
+        className="ws-project-row-chevron"
+        aria-hidden="true"
+      />
     </button>
   );
 }
