@@ -1,4 +1,18 @@
-//! Read-only functional probes, executed using the selected Agent's native configuration.
+//! mcp_runtime 模块 — MCP 服务器功能测试器
+//!
+//! 通过启动真实进程对 MCP 服务器进行功能测试，使用 Agent 原生配置，不修改任何文件。
+//!
+//! ## 测试流程
+//!
+//! 1. 根据服务器配置判断传输层（stdio 或 HTTP）
+//! 2. 在子进程中启动 `npx`（stdio）或向端点发送请求（HTTP）
+//! 3. 按照 MCP JSON-RPC 2.0 协议发送 `initialize` 请求
+//! 4. 解析响应，提取服务器内容列表（tools/resources/prompts）
+//! 5. 在 `REQUEST_TIMEOUT`（默认 20 秒）内必须完成，超时返回错误状态
+//!
+//! 测试结果会写回母版 TOML 的 `[agent_runtime.<agent_id>]` 节，
+//! 供应用重启后在 Snapshot 层恢复 🟢 状态。
+
 use super::model::{RuntimeCheck, RuntimeDetail};
 use crate::core::source::McpServer;
 use serde_json::{json, Value};
@@ -8,8 +22,11 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+/// 单次响应的最大字节数限制：1 MiB
 const RESPONSE_LIMIT: u64 = 1024 * 1024;
+/// 连接超时上限：20 秒
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+/// 默认遥控协议版本
 const PROTOCOL: &str = "2024-11-05";
 
 #[cfg(test)]

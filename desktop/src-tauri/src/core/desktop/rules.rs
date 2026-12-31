@@ -1,3 +1,20 @@
+//! rules 模块 — Rule 母版的读取/保存/同步/导入业务逻辑
+//!
+//! 实现以下 `Core` 方法：
+//!
+//! | 方法                    | 对应 Tauri 命令      | 说明                                            |
+//! |------------------------|-------------------|-----------------------------------------------------|
+//! | `get_rules()`          | `rules_get`       | 读取指定作用域的 Rule 工作区内容和同步状态   |
+//! | `preview_native_rule()`| `rules_preview_native` | 只读预览某 Agent 的原生 Rule 文件内容 |
+//! | `save_rule()`          | `rules_save`      | 保存/更新 Rule 母版正文到磁盘                  |
+//! | `sync_rules()`         | `rules_sync`      | 将母版 Rule 写入各 Agent 原生配置文件          |
+//! | `import_native_rule()` | `rules_import_native` | 从 Agent 原生文件反向导入为母版       |
+//! | `import_project()`     | `project_import`  | 扫描项目并登记项目工作区                    |
+//! | `analyze_project_rules()`| `project_analyze_rules` | AI 分析项目规则生成候选正文    |
+//!
+//! 所有写入操作均通过 `iox::atomic_write` 保证原子性，
+//! 并通过 `paths::reject_symlinks_below` 防止符号链接路径遍历攻击。
+
 use super::model::{
     ImportNativeRuleRequest, ProjectRuleImport, ProjectRuleSource, RuleBackup, RuleDocument,
     RuleProposal, RuleRequest, RuleScope, RuleSyncResult, RuleTarget, RuleWorkspace,
@@ -408,7 +425,10 @@ impl Core {
         &self,
         operation: impl FnOnce() -> Result<T, String>,
     ) -> Result<T, String> {
-        iox::with_exclusive_lock(&self.opts.home.join(".state/agent-assistant.lock"), operation)
+        iox::with_exclusive_lock(
+            &self.opts.home.join(".state/agent-assistant.lock"),
+            operation,
+        )
     }
 
     fn backup_rule(&self, path: &Path) -> Result<PathBuf, String> {

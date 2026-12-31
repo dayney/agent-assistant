@@ -1,11 +1,26 @@
+//! mcp_adapter 模块 — MCP 修改到 Agent 原生配置文件的适配层
+//!
+//! 负责将全局 MCP 母版配置推送到各 Agent 的原生配置文件。
+//!
+//! 不同 Agent 使用不同的配置格式和字段路径，本模块继承了这种差异：
+//!
+//! - **JSON 格式**：如 Cursor (`mcp.json`)、Claude (`claude_desktop_config.json`) 等
+//! - **TOML 格式**：如 antigravity/Gemini (`mcp_config.json` 读取选项除外）
+//!
+//! 核心函数 `resolve_target()` 返回指定 Agent 的 MCP 配置文件写入目标和格式。
+//! 底层写入都通过 `iox::atomic_write` 保证安全。
+
 use super::snapshot::NATIVE_MCP_TARGETS;
 use crate::core::paths;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// MCP 原生配置文件的序列化格式
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum McpNativeFormat {
+    /// JSON 格式（如 Cursor 的 mcp.json）
     Json,
+    /// TOML 格式
     Toml,
 }
 

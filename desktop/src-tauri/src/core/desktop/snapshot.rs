@@ -1,3 +1,25 @@
+//! snapshot 模块 — 工作区全局快照构建层
+//!
+//! 本模块实现了 `Core::read_snapshot()`，是应用启动/刷新时最关键的数据聚合点。
+//!
+//! ## 快照构建流程
+//!
+//! ```text
+//! 1. 从 ~/.agent-assistant/ 读取全局规范化源（agent-assistant.toml / memory / mcp/*.toml）
+//! 2. 自动加载本机已安装的 Agent（检测各 Agent 的安装路径）并持久化到 TOML
+//! 3. 扩展已登记项目列表（自动扫描项目根 + 手动导入项目注册表）
+//! 4. 构建全局内容（全局 Rule/MCP/Skills/Hooks/Subagents 等）
+//! 5. 扫描本机原生配置（未导入母版的 Agent 原生 Rule/MCP/Skills 等）
+//! 6. 为每个已启用 Agent 构建包括教种/嶮片状态的 AgentSummary
+//! 7. 为每个已登记项目构建包括 MCP/Rule 哲就小结的 ProjectSummary
+//! 8. 返回最终的 WorkspaceSnapshot 给前端渲染
+//! ```
+//!
+//! ## 性能特性
+//!
+//! `read_snapshot` 是同步默认单次执行的。单次快照透过对磁盘密集式扫描来运作，没有内存缓存，
+//! 保证每次返回的内容均最新。
+
 use super::model::{
     ActivityItem, AgentSummary, ApplyPreview, CapabilityReport, Global, GlobalMcpItem,
     GlobalRuleItem, McpAdapter, McpCredential, Metrics, NativeHookSource, NativeMcpSource,
@@ -16,9 +38,33 @@ use time::OffsetDateTime;
 use url::Url;
 
 impl Core {
+    /// 读取并构建完整的工作区快照
+    ///
+    /// 这是前端页面加载/刷新时的核心入口，执行以下聚合操作：
+    /// 1. 加载全局 `~/.agent-assistant/` 规范化源
+    /// 2. 检测本机已安装 Agent 并写入 `agent-assistant.toml`
+    /// 3. 合并自动发现的项目 + 手动导入的注册项目
+    /// 4. 构建 `global`（全局规则/MCP/Skills/原生来源）
+    /// 5. 为每个启用 Agent 构建 `AgentSummary`（含同步状态/漂移）
+    /// 6. 为每个项目构建 `ProjectSummary`
+    /// 7. 返回最终 `WorkspaceSnapshot`
     pub(crate) fn read_snapshot(&self) -> Result<WorkspaceSnapshot, String> {
-        let global_source = source::load(&self.opts.home)
+        let mut global_source = source::load(&self.opts.home)
             .map_err(|error| format!("load global agent-assistant source: {error}"))?;
+
+        let detected_agents = detect_installed_agents(&self.opts.native_root);
+        let mut config_changed = false;
+        for agent in detected_agents {
+            if global_source.config.insert_enabled_agent(&agent) {
+                config_changed = true;
+            }
+        }
+        if config_changed {
+            if let Err(e) = source::write_config(&self.opts.home, &global_source.config) {
+                eprintln!("Warning: failed to persist detected agents: {}", e);
+            }
+        }
+
         let mut project_roots = discover_projects(&self.opts.projects_root)?;
         let registry = state::load_project_registry(&self.project_registry_path())
             .map_err(|error| format!("load imported projects: {error}"))?;
@@ -55,8 +101,9 @@ impl Core {
                 .map(|rule| GlobalRuleItem {
                     id: format!("{}-native-rule", rule.agent),
                     name: format!("{} 全局规则", display_agent_name(&rule.agent)),
-                    description: "来自本机 Agent 原生全局文件，尚未写入 ~/.agent-assistant canonical。"
-                        .to_string(),
+                    description:
+                        "来自本机 Agent 原生全局文件，尚未写入 ~/.agent-assistant canonical。"
+                            .to_string(),
                     enabled: true,
                     source: "agent".to_string(),
                 }),
@@ -248,6 +295,73 @@ fn global_summary(canonical: &source::Canonical, home: &Path) -> Global {
             .map(|server| mcp_summary("", server, "global")),
     );
     global
+}
+
+#[cfg(test)]
+fn has_executable(_name: &str) -> bool {
+    false
+}
+
+#[cfg(not(test))]
+fn has_executable(name: &str) -> bool {
+    which::which(name).is_ok()
+}
+
+fn detect_installed_agents(native_root: &std::path::Path) -> Vec<String> {
+    let mut installed = Vec::new();
+
+    // Codex: Home directory exists or CLI exists
+    if native_root.join(".codex").is_dir() || has_executable("codex") {
+        installed.push("codex".to_string());
+    }
+    // Cursor: Home directory exists or CLI exists
+    if native_root.join(".cursor").is_dir() || has_executable("cursor") {
+        installed.push("cursor".to_string());
+    }
+    // ⚠️ [Bug Fix] 原先直接 push "antigravity-ide" / "antigravity-cli" 会被写入 agent-assistant.toml
+    // 原因：canonical agent ID 是 "antigravity"，capability_report 和 global_mcp_adapters 均按 "antigravity" 处理并展开端点
+    // 修复：统一登记为 canonical ID "antigravity"，避免生成重复且 capability 为 unknown 的条目
+    if native_root.join(".gemini/antigravity-ide").is_dir()
+        || native_root.join(".gemini/antigravity-cli").is_dir()
+        || has_executable("antigravity")
+    {
+        installed.push("antigravity".to_string());
+    }
+    // Gemini CLI: Only if the binary exists, as ~/.gemini is shared
+    if has_executable("gemini") {
+        installed.push("gemini".to_string());
+    }
+    // Claude Code
+    if native_root.join(".claude").is_dir()
+        || native_root.join(".claude.json").is_file()
+        || has_executable("claude")
+    {
+        installed.push("claude".to_string());
+    }
+
+    // Check general known targets from NATIVE_MCP_TARGETS as fallback
+    for (agent, relative) in NATIVE_MCP_TARGETS {
+        let agent_str = agent.to_string();
+        if installed.contains(&agent_str) {
+            continue;
+        }
+        // Skip agents already explicitly handled above to prevent false positives
+        if *agent == "gemini"
+            || *agent == "antigravity"
+            || *agent == "codex"
+            || *agent == "cursor"
+            || *agent == "claude"
+        {
+            continue;
+        }
+        if native_root.join(relative).exists() {
+            installed.push(agent_str);
+        }
+    }
+
+    installed.sort();
+    installed.dedup();
+    installed
 }
 
 #[derive(Default)]
@@ -1254,6 +1368,8 @@ pub(super) fn parse_native_mcp_body(
                     // 原生 Agent 配置没有 version/config_hash，这里读到的是其它 Agent 的配置
                     version: 0,
                     config_hash: String::new(),
+                    agent_runtime: std::collections::BTreeMap::new(),
+                    disabled_agents: Vec::new(),
                 });
             }
         }
@@ -1290,6 +1406,8 @@ pub(super) fn parse_native_mcp_body(
                     // 原生 Agent 配置没有 version/config_hash，这里读到的是其它 Agent 的配置
                     version: 0,
                     config_hash: String::new(),
+                    agent_runtime: std::collections::BTreeMap::new(),
+                    disabled_agents: Vec::new(),
                 });
             }
         }
@@ -1359,17 +1477,25 @@ fn json_string_array(value: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn derive_transport(server: &source::McpServer) -> &'static str {
+    match server.transport.trim().to_ascii_lowercase().as_str() {
+        "sse" => "sse",
+        "http" | "streamable-http" | "streamable_http" => "http",
+        "stdio" => "stdio",
+        _ if !server.url.is_empty() => {
+            if server.url.to_ascii_lowercase().contains("/sse") {
+                "sse"
+            } else {
+                "http"
+            }
+        }
+        _ => "stdio",
+    }
+}
+
 fn mcp_summary(label: &str, server: &source::McpServer, source_kind: &str) -> GlobalMcpItem {
     let native = !label.is_empty();
-    let transport = if server.transport.is_empty() {
-        if server.url.is_empty() {
-            "stdio"
-        } else {
-            "http"
-        }
-    } else {
-        &server.transport
-    };
+    let transport = derive_transport(server);
     let recipe = mcp::recipe_for(server);
     GlobalMcpItem {
         id: if native {
@@ -1422,6 +1548,7 @@ fn mcp_summary(label: &str, server: &source::McpServer, source_kind: &str) -> Gl
                 status: "native".to_string(),
                 sync_state: "unknown".to_string(),
                 pushed_config_hash: String::new(),
+                last_runtime_status: String::new(),
             }]
         } else {
             Vec::new()
@@ -1499,12 +1626,14 @@ fn consolidate_native_mcp(
                         status: "native".to_string(),
                         sync_state: "unknown".to_string(),
                         pushed_config_hash: String::new(),
+                        last_runtime_status: String::new(),
                     },
                     McpAdapter {
                         agent: "antigravity-cli".to_string(),
                         status: "native".to_string(),
                         sync_state: "unknown".to_string(),
                         pushed_config_hash: String::new(),
+                        last_runtime_status: String::new(),
                     },
                 ]);
                 if sources
@@ -1517,6 +1646,7 @@ fn consolidate_native_mcp(
                         status: "native".to_string(),
                         sync_state: "unknown".to_string(),
                         pushed_config_hash: String::new(),
+                        last_runtime_status: String::new(),
                     });
                 }
                 item.agents.sort();
@@ -1538,16 +1668,7 @@ fn project_mcp_summary(server: &source::McpServer, agents: &[String]) -> Project
     ProjectMcpItem {
         id: server.id.clone(),
         name: server.name.clone(),
-        transport: if server.transport.is_empty() {
-            if server.url.is_empty() {
-                "stdio"
-            } else {
-                "http"
-            }
-        } else {
-            &server.transport
-        }
-        .to_string(),
+        transport: derive_transport(server).to_string(),
         endpoint: safe_endpoint(server),
         secret_refs: secret_refs(server),
         recipe: recipe.id,
@@ -1561,6 +1682,7 @@ fn project_mcp_summary(server: &source::McpServer, agents: &[String]) -> Project
                 status: "project".to_string(),
                 sync_state: "unknown".to_string(),
                 pushed_config_hash: String::new(),
+                last_runtime_status: String::new(),
             })
             .collect(),
     }
@@ -1639,8 +1761,9 @@ fn credential_items(server: &source::McpServer) -> Vec<McpCredential> {
         .collect()
 }
 
-/// 从 Agent 原生配置文件中读取 _agent_assistant_hash，与母版 config_hash 对比得到 sync_state。
-/// 这是 Snapshot 层快速对齐检测的核心逻辑：无需前端实时调用 verifyMcpInAgent。
+/// 从 Agent 原生配置文件中读取节点并对比得到 sync_state：
+/// - 节点存在：优先比对 `_agent_assistant_hash`；若存量节点无 hash，则比对运行时字段。
+/// - 节点不存在（或文件不存在）：若 `disabled_agents` 包含该 Agent 或其归一化 ID → `"disabled"`，否则 `"missing"`。
 fn resolve_sync_state(
     server: &source::McpServer,
     agent: &str,
@@ -1650,46 +1773,92 @@ fn resolve_sync_state(
     let Ok((spec, target)) = super::mcp_adapter::resolve_target(native_root, agent) else {
         return ("unknown".to_string(), String::new());
     };
-    // Agent 配置文件不存在 → missing
+    let canonical_id = canonical_agent_id(agent);
+    let is_disabled = server
+        .disabled_agents
+        .iter()
+        .any(|a| a == agent || a == canonical_id);
+    let absent_state = || {
+        (
+            if is_disabled { "disabled" } else { "missing" }.to_string(),
+            String::new(),
+        )
+    };
+    // Agent 配置文件不存在 → disabled / missing
     if !target.physical_path.exists() {
-        return ("missing".to_string(), String::new());
+        return absent_state();
     }
     // 读取文件内容，fs::read_to_string 自动跟随 symlink
     let body = match fs::read_to_string(&target.physical_path) {
         Ok(b) => b,
         Err(_) => return ("unknown".to_string(), String::new()),
     };
-    // 从 Agent 配置中读取 _agent_assistant_hash
-    let pushed_hash = match spec.format {
+    // ⚠️ [Bug Fix] 使用索引操作符 root["mcp_servers"][&server.id] 会在 key 不存在时直接 panic: index not found
+    // 原因：toml::Value::index 对不存在的键会直接调用 panic!("index not found")，导致本地启动应用崩溃
+    // 修复：改用安全链式调用 .get(...)?，并区分「节点不存在」与「文件解析失败」
+    let (node_exists, pushed_hash) = match spec.format {
         super::mcp_adapter::McpNativeFormat::Json => {
-            json5::from_str::<serde_json::Value>(&body)
-                .ok()
-                .and_then(|root| {
-                    root["mcpServers"][&server.id]["_agent_assistant_hash"]
-                        .as_str()
-                        .map(String::from)
-                })
-                .unwrap_or_default()
+            let Ok(root) = json5::from_str::<serde_json::Value>(&body) else {
+                return ("unknown".to_string(), String::new());
+            };
+            match root.get("mcpServers").and_then(|m| m.get(&server.id)) {
+                Some(entry) => (
+                    true,
+                    entry
+                        .get("_agent_assistant_hash")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                ),
+                None => (false, String::new()),
+            }
         }
         super::mcp_adapter::McpNativeFormat::Toml => {
-            body.parse::<toml::Value>()
-                .ok()
-                .and_then(|root| {
-                    root["mcp_servers"][&server.id]["_agent_assistant_hash"]
-                        .as_str()
-                        .map(String::from)
-                })
-                .unwrap_or_default()
+            let Ok(root) = body.parse::<toml::Value>() else {
+                return ("unknown".to_string(), String::new());
+            };
+            match root.get("mcp_servers").and_then(|m| m.get(&server.id)) {
+                Some(entry) => (
+                    true,
+                    entry
+                        .get("_agent_assistant_hash")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                ),
+                None => (false, String::new()),
+            }
         }
     };
-    if pushed_hash.is_empty() {
-        return ("missing".to_string(), String::new());
+    if !node_exists {
+        return absent_state();
     }
-    // hash 一致 → synced；hash 不一致 → mismatch（母版已更新）
-    if pushed_hash == server.config_hash {
-        ("synced".to_string(), pushed_hash)
+    if !pushed_hash.is_empty() {
+        // hash 一致 → synced；hash 不一致 → mismatch（母版已更新）
+        return if pushed_hash == server.config_hash {
+            ("synced".to_string(), pushed_hash)
+        } else {
+            ("mismatch".to_string(), pushed_hash)
+        };
+    }
+    // 存量原生配置无 _agent_assistant_hash：回退按运行时字段与母版比对
+    let parser_agent = if spec.format == super::mcp_adapter::McpNativeFormat::Toml {
+        "codex"
+    } else if matches!(agent, "antigravity" | "antigravity-ide" | "antigravity-cli") {
+        "antigravity"
     } else {
-        ("mismatch".to_string(), pushed_hash)
+        agent
+    };
+    let Ok(servers) = parse_native_mcp_body(parser_agent, &body) else {
+        return ("unknown".to_string(), String::new());
+    };
+    let Some(actual) = servers.into_iter().find(|s| s.id == server.id) else {
+        return absent_state();
+    };
+    if super::mcp::mcp_mismatched_fields(server, &actual).is_empty() {
+        ("synced".to_string(), String::new())
+    } else {
+        ("mismatch".to_string(), String::new())
     }
 }
 
@@ -1702,7 +1871,7 @@ fn global_mcp_adapters(
     let mut result: Vec<McpAdapter> = Vec::new();
     for agent in agents {
         if agent.id == "antigravity" {
-            // antigravity 展开为两个独立行：
+            // antigravity 展开为三个独立端点（与 Rules/Skills/Hooks 一致）：
             // 1. Antigravity IDE（共享 mcp_config.json）
             let (sync_state_ide, pushed_hash_ide) = canonical_server
                 .map(|s| resolve_sync_state(s, "antigravity-ide", native_root))
@@ -1717,8 +1886,35 @@ fn global_mcp_adapters(
                 .to_string(),
                 sync_state: sync_state_ide,
                 pushed_config_hash: pushed_hash_ide,
+                last_runtime_status: canonical_server
+                    .and_then(|s| s.agent_runtime.get("antigravity-ide"))
+                    .map(|r| r.status.clone())
+                    .unwrap_or_default(),
             });
-            // 2. Antigravity 桌面 App（独立路径）
+            // 2. Antigravity CLI（与 IDE 共享 mcp_config.json）
+            let (sync_state_cli, pushed_hash_cli) = canonical_server
+                .map(|s| resolve_sync_state(s, "antigravity-cli", native_root))
+                .unwrap_or_else(|| ("unknown".to_string(), String::new()));
+            result.push(McpAdapter {
+                agent: "antigravity-cli".to_string(),
+                status: match agent.capabilities.components.get("mcp").map(String::as_str) {
+                    Some("full") | Some("partial") => "partial",
+                    Some("unsupported") => "unsupported",
+                    _ => "unverified",
+                }
+                .to_string(),
+                sync_state: sync_state_cli,
+                pushed_config_hash: pushed_hash_cli,
+                last_runtime_status: canonical_server
+                    .and_then(|s| {
+                        s.agent_runtime
+                            .get("antigravity-cli")
+                            .or_else(|| s.agent_runtime.get("antigravity-ide"))
+                    })
+                    .map(|r| r.status.clone())
+                    .unwrap_or_default(),
+            });
+            // 3. Antigravity 桌面 App（独立路径）
             let (sync_state_app, pushed_hash_app) = canonical_server
                 .map(|s| resolve_sync_state(s, "antigravity", native_root))
                 .unwrap_or_else(|| ("unknown".to_string(), String::new()));
@@ -1732,6 +1928,10 @@ fn global_mcp_adapters(
                 .to_string(),
                 sync_state: sync_state_app,
                 pushed_config_hash: pushed_hash_app,
+                last_runtime_status: canonical_server
+                    .and_then(|s| s.agent_runtime.get("antigravity"))
+                    .map(|r| r.status.clone())
+                    .unwrap_or_default(),
             });
         } else {
             let (sync_state, pushed_hash) = canonical_server
@@ -1748,6 +1948,10 @@ fn global_mcp_adapters(
                 .to_string(),
                 sync_state,
                 pushed_config_hash: pushed_hash,
+                last_runtime_status: canonical_server
+                    .and_then(|s| s.agent_runtime.get(&agent.id))
+                    .map(|r| r.status.clone())
+                    .unwrap_or_default(),
             });
         }
     }
@@ -1976,7 +2180,8 @@ mod tests {
         let opts = options(&dir);
         fs::create_dir_all(opts.projects_root.join("example/.agent-assistant")).unwrap();
         fs::write(
-            opts.projects_root.join("example/.agent-assistant/agent-assistant.toml"),
+            opts.projects_root
+                .join("example/.agent-assistant/agent-assistant.toml"),
             "[agents]\ncodex = { enabled = true }\n",
         )
         .unwrap();
@@ -1992,7 +2197,8 @@ mod tests {
         let opts = options(&dir);
         fs::create_dir_all(opts.projects_root.join("example/.agent-assistant/mcp")).unwrap();
         fs::write(
-            opts.projects_root.join("example/.agent-assistant/mcp/local.toml"),
+            opts.projects_root
+                .join("example/.agent-assistant/mcp/local.toml"),
             "[server]\nname = \"local\"\nrecipe = \"chrome-devtools\"\n",
         )
         .unwrap();

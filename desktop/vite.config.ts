@@ -8,4 +8,8 @@ export default defineConfig({
         port: 1420,
         strictPort: true,
     },
+    test: {
+        include: ['src/**/*.{test,spec}.{ts,tsx}'],
+        exclude: ['tests/**', 'node_modules/**'],
+    },
 });

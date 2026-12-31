@@ -1,23 +1,59 @@
+//! iox 模块 — 原子 I/O 与文件锁工具
+//!
+//! 提供以下核心能力：
+//!
+//! 1. **原子写入（`atomic_write` / `atomic_write_private`）**：
+//!    先写入临时文件，`fsync` 刷盘后，再用 rename 原子替换目标文件。
+//!    即使进程崩溃，目标文件也不会处于写了一半的损坏状态。
+//!    `atomic_write_private` 额外将文件权限设为 `0o600`（仅所有者可读写），
+//!    用于保护含敏感信息的备份文件。
+//!
+//! 2. **排他文件锁（`with_exclusive_lock`）**：
+//!    使用 `fd_lock` crate 实现进程级写锁，防止多个 Core 实例并发写入同一配置文件。
+//!    内置 30 秒超时与 25ms 重试间隔，超时后返回错误而非死锁。
+//!
+//! 3. **符号链接目标安全检查（`reject_symlink_destination`）**：
+//!    在原子写入前检查目标路径是否为符号链接，防止写入操作被软链接重定向。
+
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+/// 全局原子递增计数器，用于生成唯一的临时文件名后缀，避免并发冲突
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+/// 普通配置文件权限：所有者读写、组和其他只读（`0o644`）
 const PUBLIC_FILE_MODE: u32 = 0o644;
+/// 私密文件权限：仅所有者可读写（`0o600`），用于备份等敏感内容
 const PRIVATE_FILE_MODE: u32 = 0o600;
+/// 排他锁超时上限：30 秒（超过后认为锁被死进程持有）
 const LOCK_TIMEOUT: Duration = Duration::from_secs(30);
+/// 排他锁获取重试间隔：25 毫秒
 const LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(25);
 
+/// 原子写入文件（公开权限 `0o644`）
+///
+/// 内部通过「写临时文件 → fsync → rename」三步确保原子性，
+/// 即使写入过程中进程崩溃，目标文件也不会损坏。
 pub(crate) fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
     atomic_write_with_mode(path, data, PUBLIC_FILE_MODE, || Ok(()))
 }
 
+/// 原子写入文件（私密权限 `0o600`）
+///
+/// 与 `atomic_write` 相同，但文件权限为 `0o600`（仅所有者可读写），
+/// 专用于写入含敏感内容的备份文件。
 pub(crate) fn atomic_write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     atomic_write_with_mode(path, data, PRIVATE_FILE_MODE, || Ok(()))
 }
 
+/// 在排他文件锁保护下执行操作（默认 30 秒超时）
+///
+/// 使用指定 `path` 作为锁文件（通常为 `agent-assistant.lock`），
+/// 获取写锁后执行 `operation` 闭包，完成后自动释放锁。
+///
+/// 若锁被其他进程持有，每 25ms 重试一次，超过 30 秒后返回错误。
 pub(crate) fn with_exclusive_lock<T, F>(path: &Path, operation: F) -> Result<T, String>
 where
     F: FnOnce() -> Result<T, String>,

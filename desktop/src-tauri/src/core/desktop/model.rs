@@ -1,24 +1,56 @@
+//! model 模块 — Desktop Core 全局数据结构定义
+//!
+//! 包含所有 Tauri 命令的请求（Request）和响应（Response）类型定义。
+//!
+//! ## 主要分层
+//!
+//! - **输入/输出全局快照**：`WorkspaceSnapshot`（应用加载所需的全量数据）
+//! - **Rule 请求响应**：`RuleRequest` / `RuleWorkspace` / `SaveRuleRequest` / `SyncRulesRequest` 等
+//! - **MCP 请求响应**：`SaveMcpRequest` / `PushMcpToAgentRequest` / `VerifyMcpInAgentResult` 等
+//! - **运行时配置**：`Options`（Core 的路径配置）
+//!
+//! 所有导出到前端的类型均标注了 `#[serde(rename_all = "camelCase")]`，
+//! 保证前端 TS 类型与 Rust 定义的命名规范一致。
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+/// Core 运行时路径配置
+///
+/// 由 `Core::from_env()` 从环境变量读取并实例化。
 #[derive(Clone, Debug)]
 pub(crate) struct Options {
+    /// 全局 agent-assistant 配置目录（默认 `~/.agent-assistant`）
     pub(crate) home: PathBuf,
+    /// 项目根目录（默认 `~/git/work`）
     pub(crate) projects_root: PathBuf,
+    /// 用户家目录（用于展开 Agent 的用户级路径）
     pub(crate) native_root: PathBuf,
 }
 
+/// 工作区全局快照（封装应用内所有可展示数据）
+///
+/// 对应 Tauri 命令 `get_workspace_snapshot` 的返回内容。
+/// 前端将这个快照存入 React Context，驱动整个界面渲染。
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkspaceSnapshot {
+    /// 快照格式版本（当前固定为 1）
     pub(crate) schema_version: u32,
+    /// 运行模式（"real" 表示真实 Tauri 进程）
     pub(crate) mode: String,
+    /// 快照生成时间 RFC3339 格式
     pub(crate) generated_at: String,
+    /// 摘要数据（Agent 数/项目数/组件数/需关注数）
     pub(crate) metrics: Metrics,
+    /// 全局配置内容（全局 Rules/MCP/Skills/原生来源）
     pub(crate) global: Global,
+    /// 每个已启用 Agent 的摘要信息
     pub(crate) agents: Vec<AgentSummary>,
+    /// 每个已登记项目的摘要信息
     pub(crate) projects: Vec<ProjectSummary>,
+    /// 最近的操作日志条目
     pub(crate) activity: Vec<ActivityItem>,
 }
 
@@ -108,11 +140,15 @@ pub(crate) struct McpCredential {
 pub(crate) struct McpAdapter {
     pub(crate) agent: String,
     pub(crate) status: String,
-    /// Snapshot 层 hash 比对结果，驱动前端按钮逻辑（无需前端再调 verifyMcpInAgent）
-    /// "synced" | "mismatch" | "missing" | "unsupported" | "unknown"
+    /// Snapshot 层 hash 比对结果，驱动前端矩阵与按钮逻辑（无需前端再调 verifyMcpInAgent）
+    /// "synced" | "mismatch" | "disabled" | "missing" | "unsupported" | "unknown"
     pub(crate) sync_state: String,
     /// 上次推送写入 Agent 配置的 config_hash（从 _agent_assistant_hash 字段读取）
     pub(crate) pushed_config_hash: String,
+    /// 上次成功执行 runtime_check 的结果，来自母版 TOML [agent_runtime.<id>].status。
+    /// 重启后由 Snapshot 层读取，前端据此恢复 🟢 状态，无需用户重新点「测试」。
+    /// 空字符串表示从未测试过。
+    pub(crate) last_runtime_status: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -388,6 +424,46 @@ pub(crate) struct RuleProposal {
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct ProjectPathRequest {
     pub(crate) path: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CreateMcpRequest {
+    pub(crate) mcp_id: String,
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) description: String,
+    /// "stdio" | "http" | "sse"
+    pub(crate) transport: String,
+    #[serde(default)]
+    pub(crate) command: String,
+    #[serde(default)]
+    pub(crate) args: Vec<String>,
+    #[serde(default)]
+    pub(crate) url: String,
+    #[serde(default)]
+    pub(crate) env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) headers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub(crate) recipe: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RemoveMcpFromAgentRequest {
+    pub(crate) mcp_id: String,
+    pub(crate) agent: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RemoveMcpFromAgentResult {
+    pub(crate) agent: String,
+    pub(crate) path: String,
+    pub(crate) physical_path: String,
+    /// "disabled" | "already-absent"
+    pub(crate) status: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]

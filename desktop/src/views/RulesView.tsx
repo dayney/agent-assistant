@@ -499,7 +499,7 @@ export function RulesView({
             </div>
           </div>
           <p className="native-source-note">
-            {snapshot.mode === "demo" ? "以下为演示示例，不是本机扫描结果。仅 Desktop 应用可查看原文。" : "本机发现不等于已导入母版。"}
+            本机发现不等于已导入母版。
             Antigravity、Antigravity IDE、Antigravity CLI 与 Gemini CLI 共用同一个全局 Rule 文件。
           </p>
           <div className="native-rule-list">

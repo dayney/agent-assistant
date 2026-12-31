@@ -1,3 +1,16 @@
+//! analyzer 模块 — 基于 Codex CLI 的 AI 规则分析器
+//!
+//! 实现了 `RuleAnalyzer` trait 的 `CodexRuleAnalyzer` 结构体。
+//!
+//! ## 工作原理
+//!
+//! 1. 读取项目中已知的范剄化源文件（`ProjectRuleSource` 列表）
+//! 2. 将最多 `MAX_RULE_ANALYSIS_BYTES`（2 MiB）的内容写入临时文件
+//! 3. 通过 `codex` CLI 进行非交互分析（`--non-interactive`）
+//! 4. 将 CLI 输出解析为 `RuleProposal`（候选正文 + 备注）
+//!
+//! 分析超时或 codex CLI 未安装时，返回错误说明。
+
 use super::model::{ProjectRuleSource, RuleProposal};
 use super::RuleAnalyzer;
 use std::fs;
@@ -5,7 +18,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// 单次解析内容的最大字节限制：2 MiB
 const MAX_RULE_ANALYSIS_BYTES: usize = 2 << 20;
+/// Codex CLI 分析该模块的提示语 Schema，约束输出必须是包含 `body` 和 `notes` 字段的 JSON
 const RULE_PROPOSAL_SCHEMA: &str = r#"{
   "type": "object",
   "additionalProperties": false,

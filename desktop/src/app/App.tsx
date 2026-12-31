@@ -3,7 +3,6 @@ import packageMetadata from "../../package.json";
 import { NavigationIcon } from "../components/NavigationIcon";
 import { UpdateNotice } from "../components/UpdateNotice";
 import type { CoreClient } from "../core/client";
-import { DemoClient } from "../core/demo-client";
 import type { ApplyPreview, WorkspaceSnapshot } from "../core/model";
 import { TauriCoreClient } from "../core/tauri-client";
 import { createDesktopUpdateClient } from "../update/tauri-client";
@@ -15,8 +14,7 @@ import { GlobalView } from "../views/GlobalView";
 import { OverviewView } from "../views/OverviewView";
 import { ProjectsView } from "../views/ProjectsView";
 
-// Real Core is the safe default. Demo data is opt-in for design review only.
-const requestedMode = import.meta.env.VITE_CORE_MODE ?? "real";
+
 
 export function App() {
   const [view, setView] = useState<ViewId>("overview");
@@ -31,13 +29,9 @@ export function App() {
     setToast(msg);
     setTimeout(() => setToast(null), 2000);
   }, []);
-  const client = useMemo<CoreClient>(
-    () => (requestedMode === "demo" ? new DemoClient() : new TauriCoreClient()),
-    [],
-  );
-  const isDemo = requestedMode === "demo";
+  // 始终使用真实 Tauri 后端，演示模式已移除
+  const client = useMemo<CoreClient>(() => new TauriCoreClient(), []);
   const updaterEnabled =
-    !isDemo &&
     import.meta.env.VITE_UPDATER_ENABLED === "true" &&
     isTauri();
   const updateClient = useMemo(
@@ -60,7 +54,8 @@ export function App() {
   const navigateTo = useCallback((nextView: ViewId) => {
     setView(nextView);
     setPreview(null);
-  }, []);
+    void client.getSnapshot().then(setSnapshot).catch(() => {});
+  }, [client]);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,7 +122,7 @@ export function App() {
         </nav>
         <div className="sidebar-footer">
           <div className="connection-dot">
-            <span aria-hidden="true" /> Core {isDemo ? "演示模式" : "IPC 模式"}
+            <span aria-hidden="true" /> Core IPC 模式
           </div>
           {updaterEnabled ? (
             <button
@@ -181,26 +176,7 @@ export function App() {
             {toast}
           </div>
         )}
-        {isDemo && (
-          <div className="demo-banner" role="status">
-            <span aria-hidden="true">◈</span>
-            <span>
-              <strong>演示模式</strong> 当前数据来自本地 Demo，启动 Desktop
-              应用后才会读取真实配置。
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setError(
-                  "请启动 Tauri Desktop 应用，或将 VITE_CORE_MODE 设置为 real。",
-                )
-              }
-            >
-              了解真实模式
-            </button>
-          </div>
-        )}
-        {!isDemo && snapshot && (
+        {snapshot && (
           <div className="core-banner" role="status">
             <span aria-hidden="true">●</span>
             <span>

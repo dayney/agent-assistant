@@ -1,3 +1,27 @@
+//! source 模块 — 规范化配置源读写层
+//!
+//! 负责将 `~/.agent-assistant/`（全局）或 `{project}/.agent-assistant/`（项目）
+//! 目录树中的结构化文件解析为内存模型，并提供对应的写入操作。
+//!
+//! 目录结构与对应类型映射：
+//!
+//! ```text
+//! ~/.agent-assistant/
+//!   agent-assistant.toml    →  Config（全局配置：已启用 Agent 列表、memory.banner 等）
+//!   memory/AGENTS.md         →  Memory.body（母版 Rule 正文）
+//!   memory/fragments/*.md    →  Memory.fragments（分片文件字典）
+//!   mcp/{id}.toml            →  McpServer（单个 MCP 服务器的全局母版定义）
+//!   skills/{name}/SKILL.md   →  Canonical.skills（技能库数量）
+//!   hooks/*.toml             →  Canonical.hooks（Hook 数量）
+//!   subagents/*.md           →  Canonical.subagents（子代理数量）
+//! ```
+//!
+//! 读写层保证以下安全特性：
+//! - 所有写入均通过 `iox::atomic_write` 保证原子性
+//! - 符号链接自动跳过，防止路径遍历
+//! - memory 片段名称必须通过 `validate_fragment_name` 安全检查
+//! - TOML 文件中未知字段一律保留，不会因 Core 升级而丢失
+
 mod memory;
 
 use serde::{Deserialize, Serialize};
@@ -9,19 +33,30 @@ use crate::core::iox;
 
 pub(crate) use memory::{collapse_memory_markers, render_managed_memory, strip_managed_banner};
 
+/// 单个 Agent 的启用配置（对应 `agent-assistant.toml` 的 `[agents.<name>]` 节）
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub(crate) struct Agent {
+    /// 该 Agent 是否在全局配置中启用
     #[serde(default)]
     pub(crate) enabled: bool,
+    /// 此 Agent 的默认作用域（"user" | "project" | ""）
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) scope: String,
 }
 
+/// 解析后的 `agent-assistant.toml` 全内容表示
+///
+/// `raw` 字段保留原始 TOML 树，确保写回时不丢失未知字段。
+/// `existed` 记录文件在读取前是否已存在。
 #[derive(Clone, Debug)]
 pub(crate) struct Config {
+    /// 所有已配置 Agent 的内容映射
     pub(crate) agents: BTreeMap<String, Agent>,
+    /// 是否在 memory/AGENTS.md 头部展示托管 Banner
     pub(crate) memory_banner: bool,
+    /// 取得原始 TOML 树，用于回写时保留未知内容
     raw: toml::Value,
+    /// 读取时文件是否已存在（false 表示是默认値）
     existed: bool,
 }
 
@@ -36,10 +71,23 @@ impl Default for Config {
     }
 }
 
+/// 解析后的 `memory/` 内容：Rule 正文与分片字典
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Memory {
+    /// `memory/AGENTS.md` 文件的完整文本内容
     pub(crate) body: String,
+    /// `memory/fragments/` 目录下所有分片文件（相对路径 → 文件内容）
     pub(crate) fragments: BTreeMap<String, String>,
+}
+
+/// 每个 Agent 最近一次功能验证测试的持久化记录。
+/// 存储在母版 TOML 的 [agent_runtime.<agent_id>] 节，重启后由 Snapshot 层读取并恢复前端 🟢 状态。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AgentRuntimeRecord {
+    /// 最近一次 runtime_check 的状态（如 "functional-passed"、"failed"、"not-requested"）
+    pub(crate) status: String,
+    /// 测试时间（RFC3339 格式）
+    pub(crate) verified_at: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,6 +110,10 @@ pub(crate) struct McpServer {
     /// 母版运行时内容的 SHA-256（command|url|args|env|headers）。
     /// push 时写入 Agent 配置的 _agent_assistant_hash，Snapshot 层读取对比以确定 syncState。
     pub(crate) config_hash: String,
+    /// 各 Agent 最近一次功能验证结果，来自 [agent_runtime.<id>] 节，用于重启后恢复 🟢 状态。
+    pub(crate) agent_runtime: BTreeMap<String, AgentRuntimeRecord>,
+    /// 已显式停用（从原生配置移除）的 Agent 标识列表，来自 [server].disabled_agents。
+    pub(crate) disabled_agents: Vec<String>,
 }
 
 impl McpServer {
@@ -84,17 +136,26 @@ impl McpServer {
     }
 }
 
-
+/// 一个 `~/.agent-assistant/`（或项目 .agent-assistant/）目录的完整内容快照
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Canonical {
+    /// agent-assistant.toml 解析结果
     pub(crate) config: Config,
+    /// memory/ 目录内容
     pub(crate) memory: Memory,
+    /// mcp/ 目录下所有 .toml 文件解析结果
     pub(crate) mcp_servers: Vec<McpServer>,
+    /// skills/ 下含 SKILL.md 的子目录数量
     pub(crate) skills: usize,
+    /// hooks/ 下 .toml 文件数量
     pub(crate) hooks: usize,
+    /// subagents/ 下 .md 文件数量
     pub(crate) subagents: usize,
 }
 
+/// 加载指定目录的所有规范化源内容，返回完整 Canonical 快照
+///
+/// 若目录不存在，返回空的默认实例（不报错）。
 pub(crate) fn load(home: &Path) -> Result<Canonical, String> {
     if !home.exists() {
         return Ok(Canonical::default());
@@ -129,8 +190,8 @@ pub(crate) fn write_config(home: &Path, config: &Config) -> Result<(), String> {
             agents.insert(name.clone(), value);
         }
     }
-    let mut body =
-        toml::to_string(&raw).map_err(|error| format!("serialize agent-assistant.toml: {error}"))?;
+    let mut body = toml::to_string(&raw)
+        .map_err(|error| format!("serialize agent-assistant.toml: {error}"))?;
     if !body.ends_with('\n') {
         body.push('\n');
     }
@@ -258,6 +319,25 @@ fn load_mcp_servers(home: &Path) -> Result<Vec<McpServer>, String> {
             .and_then(|value| value.to_str())
             .unwrap_or_default()
             .to_string();
+        // 读取 [agent_runtime.<agent_id>] 节，恢复各 Agent 最近一次功能验证结果
+        let agent_runtime: BTreeMap<String, AgentRuntimeRecord> = raw
+            .get("agent_runtime")
+            .and_then(toml::Value::as_table)
+            .map(|rt| {
+                rt.iter()
+                    .filter_map(|(agent_id, val)| {
+                        let t = val.as_table()?;
+                        Some((
+                            agent_id.clone(),
+                            AgentRuntimeRecord {
+                                status: table_string(t, "status"),
+                                verified_at: table_string(t, "verified_at"),
+                            },
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         servers.push(McpServer {
             name: table_string(server, "name").if_empty_then(&id),
             id,
@@ -277,6 +357,8 @@ fn load_mcp_servers(home: &Path) -> Result<Vec<McpServer>, String> {
                 .map(|v| v as u32)
                 .unwrap_or(0),
             config_hash: table_string(server, "config_hash"),
+            agent_runtime,
+            disabled_agents: string_array(server.get("disabled_agents")),
         });
     }
     Ok(servers)
@@ -317,11 +399,16 @@ fn string_array(value: Option<&toml::Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-pub(crate) fn write_mcp_server(home: &Path, server: &McpServer) -> Result<(), String> {
-    let id = server.id.trim();
+pub(crate) fn validate_mcp_id(raw_id: &str) -> Result<&str, String> {
+    let id = raw_id.trim();
     if id.is_empty() || id == "." || id == ".." || id.contains('/') || id.contains('\\') {
         return Err("MCP id is not a safe canonical filename".to_string());
     }
+    Ok(id)
+}
+
+pub(crate) fn write_mcp_server(home: &Path, server: &McpServer) -> Result<(), String> {
+    let id = validate_mcp_id(&server.id)?;
     let mut table = toml::map::Map::new();
     table.insert("name".to_string(), toml::Value::String(server.name.clone()));
     if !server.description.is_empty() {
@@ -367,9 +454,24 @@ pub(crate) fn write_mcp_server(home: &Path, server: &McpServer) -> Result<(), St
         table.insert("headers".to_string(), string_table_value(&server.headers));
     }
     // version 和 config_hash：持久化 BaseInfo 版本追踪字段
-    table.insert("version".to_string(), toml::Value::Integer(server.version as i64));
+    table.insert(
+        "version".to_string(),
+        toml::Value::Integer(server.version as i64),
+    );
     if !server.config_hash.is_empty() {
-        table.insert("config_hash".to_string(), toml::Value::String(server.config_hash.clone()));
+        table.insert(
+            "config_hash".to_string(),
+            toml::Value::String(server.config_hash.clone()),
+        );
+    }
+    if !server.disabled_agents.is_empty() {
+        let mut disabled = server.disabled_agents.clone();
+        disabled.sort();
+        disabled.dedup();
+        table.insert(
+            "disabled_agents".to_string(),
+            toml::Value::Array(disabled.into_iter().map(toml::Value::String).collect()),
+        );
     }
     // 保存编辑内容时合并完整磁盘文档，保留当前 UI/结构体不认识的字段。
     let path = home.join("mcp").join(format!("{id}.toml"));
@@ -400,6 +502,7 @@ pub(crate) fn write_mcp_server(home: &Path, server: &McpServer) -> Result<(), St
         "headers",
         "version",
         "config_hash",
+        "disabled_agents",
     ] {
         existing.remove(key);
     }
@@ -411,6 +514,55 @@ pub(crate) fn write_mcp_server(home: &Path, server: &McpServer) -> Result<(), St
     }
     iox::atomic_write_private(&path, body.as_bytes())
         .map_err(|error| format!("write MCP {}: {error}", server.id))
+}
+
+/// 将指定 Agent 的功能验证结果写回母版 TOML 的 [agent_runtime.<agent_id>] 节。
+/// 与 write_mcp_server 完全独立，不影响 [server] 节的任何字段。
+pub(crate) fn write_mcp_agent_runtime(
+    home: &Path,
+    mcp_id: &str,
+    agent_id: &str,
+    record: &AgentRuntimeRecord,
+) -> Result<(), String> {
+    // ⚠️ [Bug Fix] 之前直接拼接 mcp_id 构造文件路径，缺少与 write_mcp_server 一致的路径边界校验
+    // 原因：若 mcp_id 含 '/'、'\\' 或 '..'，可能逃逸出 home/mcp 目录
+    // 修复：复用 validate_mcp_id 进行统一校验
+    let id = validate_mcp_id(mcp_id)?;
+    let path = home.join("mcp").join(format!("{id}.toml"));
+    let mut root: toml::Table = match std::fs::read_to_string(&path) {
+        Ok(body) => body
+            .parse::<toml::Table>()
+            .map_err(|e| format!("parse MCP {mcp_id} before runtime write: {e}"))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!("MCP {mcp_id}.toml not found"));
+        }
+        Err(e) => return Err(format!("read MCP {mcp_id}: {e}")),
+    };
+    // 取出或新建 [agent_runtime] 节
+    let runtime_section = root
+        .entry("agent_runtime")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    let runtime_table = runtime_section
+        .as_table_mut()
+        .ok_or_else(|| format!("MCP {mcp_id} agent_runtime must be a table"))?;
+    // 写入或覆盖指定 Agent 的记录
+    let mut agent_table = toml::Table::new();
+    agent_table.insert(
+        "status".to_string(),
+        toml::Value::String(record.status.clone()),
+    );
+    agent_table.insert(
+        "verified_at".to_string(),
+        toml::Value::String(record.verified_at.clone()),
+    );
+    runtime_table.insert(agent_id.to_string(), toml::Value::Table(agent_table));
+    let mut body = toml::to_string(&toml::Value::Table(root))
+        .map_err(|e| format!("serialize MCP {mcp_id}: {e}"))?;
+    if !body.ends_with('\n') {
+        body.push('\n');
+    }
+    iox::atomic_write_private(&path, body.as_bytes())
+        .map_err(|e| format!("write MCP {mcp_id} agent_runtime: {e}"))
 }
 
 fn string_table_value(values: &BTreeMap<String, String>) -> toml::Value {
@@ -545,7 +697,10 @@ fn validate_reserved_markers(memory: &Memory) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load, write_config, write_mcp_server, write_memory, McpServer, Memory};
+    use super::{
+        load, load_mcp_servers, write_config, write_mcp_agent_runtime, write_mcp_server,
+        write_memory, AgentRuntimeRecord, McpServer, Memory,
+    };
     use crate::core::test_support::TestDir;
     use std::collections::BTreeMap;
     use std::fs;
@@ -667,5 +822,37 @@ mod tests {
         write_mcp_server(dir.path(), &server).unwrap();
         let loaded = load(dir.path()).unwrap();
         assert_eq!(loaded.mcp_servers[0], server);
+    }
+
+    #[test]
+    fn writes_and_loads_agent_runtime_status() {
+        let dir = TestDir::new("source-agent-runtime");
+        let server = McpServer {
+            id: "chrome-devtools".to_string(),
+            name: "chrome-devtools".to_string(),
+            recipe: "chrome-devtools".to_string(),
+            runner: "npx".to_string(),
+            package: "chrome-devtools-mcp@latest".to_string(),
+            args: vec!["--no-usage-statistics".to_string()],
+            ..McpServer::default()
+        };
+        write_mcp_server(dir.path(), &server).unwrap();
+
+        // 写入 agent_runtime
+        let record = AgentRuntimeRecord {
+            status: "functional-passed".to_string(),
+            verified_at: "2026-10-01T15:00:00Z".to_string(),
+        };
+        write_mcp_agent_runtime(dir.path(), "chrome-devtools", "cursor", &record).unwrap();
+
+        // 验证持久化写回并能正确载入
+        let loaded = load_mcp_servers(dir.path()).unwrap();
+        assert_eq!(loaded.len(), 1);
+        let loaded_record = loaded[0]
+            .agent_runtime
+            .get("cursor")
+            .expect("cursor runtime record must exist");
+        assert_eq!(loaded_record.status, "functional-passed");
+        assert_eq!(loaded_record.verified_at, "2026-10-01T15:00:00Z");
     }
 }

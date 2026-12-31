@@ -1,15 +1,45 @@
+//! mcp 模块 — MCP 配方处理与凭据状态评估
+//!
+//! 提供以下业务逻辑：
+//!
+//! - **`recipe_for`**：根据 MCP 服务器配置计算对应的执行配方（runner/package/args 等）以及状态。
+//!   内置 `f2c-mcp` 和 `chrome-devtools` 两个内建配方，其余走自定义配方或 legacy 分支。
+//!
+//! - **`credential_state`**：判断 MCP 否已配置凭据（检查 env/headers 中是否存在认识为敏感的字段）。
+//!
+//! - **`validate_global_promotion`**：将 MCP 提升为全局母版前的前置校验（recipe 状态不合法则拒绝）。
+//!
+//! - **`is_secret_key` / `is_secret_ref`**：辅助判断字段是否为杂密字段或模版引用占位符。
+
 use crate::core::source::McpServer;
 
+/// MCP 配方描述器：记录一个 MCP 服务器应使用哪个配方来启动
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RecipeDescriptor {
+    /// 配方 ID（如 "f2c-mcp"、"chrome-devtools"，自定义配方则为用户填入的 recipe 字段）
     pub(crate) id: String,
+    /// 启动器（如 "npx"）
     pub(crate) runner: String,
+    /// npm 包名（如 "@f2c/mcp"）
     pub(crate) package: String,
+    /// 元素参数列表
     pub(crate) args: Vec<String>,
+    /// 该配方当前状态："ready" | "missing-secret" | "legacy" | "unknown-recipe" | "missing-recipe"
     pub(crate) status: String,
+    /// 该配方需要用户提供的密钥列表字段名（如 ["personalToken"]）
     pub(crate) required_secrets: Vec<String>,
 }
 
+/// 根据 MCP 服务器配置推导执行配方描述器
+///
+/// 处理逻辑：
+/// 1. 优先使用 server.recipe 字段确定配方 ID
+/// 2. 若配方 ID 匹配内建列表（f2c-mcp / chrome-devtools），使用内建默认属性，
+///    并允许 server 中的字段覆盖内建默认属性（用户可自定义覆盖）
+/// 3. 若未匹配内建，将 server 的字段直接输出，status 按以下规则确定：
+///    - 有 recipe 但未知 → "unknown-recipe"
+///    - 无 recipe 且有 command/url → "legacy"
+///    - 无 recipe 且无 command/url → "missing-recipe"
 pub(crate) fn recipe_for(server: &McpServer) -> RecipeDescriptor {
     let recipe_id = if !server.recipe.is_empty() {
         server.recipe.as_str()
@@ -82,6 +112,11 @@ pub(crate) fn recipe_for(server: &McpServer) -> RecipeDescriptor {
     }
 }
 
+/// 评估 MCP 服务器的凭据配置状态
+///
+/// 返回値：
+/// - `"configured"`： env 或 headers 中存在被识别为敏感的字段且其值非空
+/// - `"not-required"`：无敏感字段，无需凭据
 pub(crate) fn credential_state(server: &McpServer) -> &'static str {
     let has_secret = server
         .env
@@ -95,6 +130,10 @@ pub(crate) fn credential_state(server: &McpServer) -> &'static str {
     }
 }
 
+/// 判断字段名称是否属于敏感字段
+///
+/// 将字段名转为小写后，检查是否包含以下关键词：
+/// token / key / secret / password / authorization / credential
 pub(crate) fn is_secret_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
     [
@@ -109,6 +148,8 @@ pub(crate) fn is_secret_key(key: &str) -> bool {
     .any(|part| key.contains(part))
 }
 
+/// 判断字段值是否为 Secret/Env 模版占位符
+/// 单纯断字段格式，不解密、不替换
 pub(crate) fn is_secret_ref(value: &str) -> bool {
     value.starts_with("${secret:") || value.starts_with("${env:")
 }
@@ -122,6 +163,14 @@ pub(crate) fn is_display_placeholder(value: &str) -> bool {
 /// 明文驱动架构：不对凭据做任何替换，保留用户填入的原始值。
 pub(crate) fn sanitize_imported_credentials(_server: &mut McpServer) {}
 
+/// 将 MCP 提升为全局母版前的前置校验
+///
+/// 若 recipe 状态为以下任意一种，则拒绝提升操作：
+/// - `missing-recipe`：未配置配方且没有命令（无法执行）
+/// - `unknown-recipe`：配方 ID 不在内建列表中
+/// - `legacy`：旧式直接命令模式，未经过配方编排
+/// - `missing-secret`：必需凯据未填写
+/// - `plaintext-secret`：连据为明文（此分支当前实际不会触发）
 pub(crate) fn validate_global_promotion(server: &McpServer) -> Result<(), String> {
     // 明文驱动架构：不拦截明文凭据，任何值均允许推送。
     let _ = server;

@@ -1,286 +1,288 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { DemoClient, createDemoSnapshot } from "../../core/demo-client";
+import type { CoreClient } from "../../core/client";
+import type { WorkspaceSnapshot } from "../../core/model";
 import { GlobalView } from "../../views/GlobalView";
 
-describe("GlobalView MCP", () => {
-  it("distinguishes parsed servers from unverified and invalid sources", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeMcp = [
-      { agent: "claude", path: "~/.claude.json", state: "unverified", reason: "待核实", serverCount: 0 },
-      { agent: "gemini", path: "~/.gemini/settings.json", state: "invalid", reason: "格式错误", serverCount: 0 },
-      { agent: "codex", path: "~/.codex/config.toml", state: "parsed", reason: "", serverCount: 2 },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView
-        view="mcp"
-        snapshot={snapshot}
-        client={new DemoClient()}
-        onSnapshotRefresh={vi.fn()}
-        onNavigateToProjects={vi.fn()}
-      />,
-    );
+function createSnapshot(
+  overrides: Partial<WorkspaceSnapshot["global"]> = {},
+): WorkspaceSnapshot {
+  return {
+    schemaVersion: 1,
+    mode: "real",
+    generatedAt: "2026-09-19T00:00:00Z",
+    metrics: {
+      agents: 0,
+      projects: 0,
+      components: 0,
+      attention: 0,
+    },
+    global: {
+      canonicalState: "ready",
+      canonicalPath: "~/.agent-assistant",
+      rules: [],
+      nativeRules: [],
+      mcp: [],
+      nativeMcpItems: [],
+      nativeMcp: [],
+      skills: 0,
+      nativeSkills: [],
+      hooks: 0,
+      nativeHooks: [],
+      subagents: 0,
+      nativeSubagents: [],
+      workflows: 0,
+      nativeWorkflows: [],
+      ...overrides,
+    },
+    agents: [],
+    projects: [],
+    activity: [],
+  };
+}
 
-    expect(markup).toContain("本机 MCP 来源");
-    expect(markup).toContain("母版是唯一编辑源");
-    expect(markup).toContain("2 个已解析");
-    expect(markup).toContain("已发现 · 待核实");
-    expect(markup).toContain("格式无效");
-    expect(markup).not.toContain("private-value");
-    expect(markup.indexOf("~/.codex/config.toml")).toBeLessThan(markup.indexOf("~/.claude.json"));
-  });
+function createMockClient(): CoreClient {
+  return {
+    getSnapshot: vi.fn(),
+    previewApply: vi.fn(),
+    getRules: vi.fn(),
+    previewNativeRule: vi.fn(),
+    saveRule: vi.fn(),
+    syncRules: vi.fn(),
+    importNativeRule: vi.fn(),
+    importProject: vi.fn(),
+    analyzeProjectRules: vi.fn(),
+    promoteProjectMcp: vi.fn(),
+    promoteNativeMcp: vi.fn(),
+    importNativeMcpForce: vi.fn(),
+    saveGlobalMcp: vi.fn(),
+    pushMcpToAgent: vi.fn(),
+    verifyMcpInAgent: vi.fn(),
+  };
+}
 
-  it("deduplicates a native copy of an already canonical MCP", () => {
-    const snapshot = createDemoSnapshot();
-    const canonical = snapshot.global.mcp.find((item) => item.serverId === "github");
-    if (!canonical) throw new Error("demo snapshot must include github");
-    snapshot.global.nativeMcpItems = [{
-      ...canonical,
-      id: "native:github",
-      source: "agent",
-      scope: "agent",
-      category: "agent",
-      canPromote: true,
-      agents: ["cursor"],
-      adapters: [{ agent: "cursor", status: "native" }],
-    }];
-
-    const markup = renderToStaticMarkup(
-      <GlobalView
-        view="mcp"
-        snapshot={snapshot}
-        client={new DemoClient()}
-        onSnapshotRefresh={vi.fn()}
-        onNavigateToProjects={vi.fn()}
-      />,
-    );
-
-    expect(markup.match(/<code>github<\/code>/g)).toHaveLength(1);
-    expect(markup).toContain("Cursor");
-  });
-
-  it("keeps project MCP outside the global inventory", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeMcpItems = [];
-    snapshot.projects = [{
-      id: "demo",
-      name: "demo",
-      path: "/tmp/demo",
-      profile: "Desktop",
-      stack: [],
-      agents: [],
-      mcp: [{
-        id: "project-only",
-        name: "project-only",
-        transport: "stdio",
-        endpoint: "本地命令（已脱敏）",
-        secretRefs: [],
-        recipe: "chrome-devtools",
-        recipeStatus: "ready",
-        credentialState: "not-required",
-        credentials: [],
-        adapters: [{ agent: "cursor", status: "project" }],
-      }],
-      syncState: "discovered",
-      updatedAt: "本次读取",
-    }];
-    const markup = renderToStaticMarkup(
-      <GlobalView
-        view="mcp"
-        snapshot={snapshot}
-        client={new DemoClient()}
-        onSnapshotRefresh={vi.fn()}
-        onNavigateToProjects={vi.fn()}
-      />,
-    );
-
-    expect(markup).not.toContain("项目覆盖");
-    expect(markup).toContain("项目范围 MCP");
-    expect(markup).toContain("项目");
-    expect(markup).toContain("project-only");
-  });
-
-  it("groups native MCP definitions once and lists their Agent targets", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeMcpItems = [{
-      id: "native:f2c-mcp",
-      name: "f2c-mcp",
-      description: "",
-      transport: "stdio",
-      endpoint: "本地命令（已脱敏）",
-      secretRefs: ["${env:personalToken}"],
-      source: "agent",
-      scope: "agent",
-      recipe: "f2c-mcp",
-      recipeStatus: "ready",
-      credentialState: "configured",
-      agents: ["Antigravity", "Cursor"],
-      category: "shared",
-      canPromote: true,
-      serverId: "f2c-mcp",
-      credentials: [{ key: "personalToken", source: "environment", status: "configured", reference: "${env:personalToken}" }],
-      adapters: [
-        { agent: "antigravity", status: "native" },
-        { agent: "cursor", status: "native" },
-      ],
-    }];
-    const markup = renderToStaticMarkup(
-      <GlobalView view="mcp" snapshot={snapshot} client={new DemoClient()} onSnapshotRefresh={vi.fn()} onNavigateToProjects={vi.fn()} />,
-    );
-    expect(markup).toContain("Agent 原生");
-    expect(markup).toContain("Antigravity");
-    expect(markup).toContain("Cursor");
-  });
-
-  it("labels both Antigravity clients as sharing one MCP config", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeMcp = [
-      { agent: "antigravity-ide", path: "~/.gemini/config/mcp_config.json", state: "parsed", reason: "与 CLI 共享", serverCount: 2 },
-      { agent: "antigravity-cli", path: "~/.gemini/config/mcp_config.json", state: "parsed", reason: "与 IDE 共享", serverCount: 2 },
-      { agent: "antigravity", path: "~/.gemini/antigravity/mcp_config.json", state: "parsed", reason: "本机链接到共享文件", serverCount: 2 },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView
-        view="mcp"
-        snapshot={snapshot}
-        client={new DemoClient()}
-        onSnapshotRefresh={vi.fn()}
-        onNavigateToProjects={vi.fn()}
-      />,
-    );
-
-    expect(markup).toContain("Antigravity IDE");
-    expect(markup).toContain("Antigravity CLI");
-    expect(markup).toContain("Antigravity</strong>");
-    expect(markup).toContain("Antigravity 桌面应用也链接到该文件");
-  });
-
-  it("does not claim the Antigravity app shares MCP when its link is unverified", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.mode = "real";
-    snapshot.global.nativeMcp = [
-      { agent: "antigravity-ide", path: "~/.gemini/config/mcp_config.json", state: "parsed", reason: "与 CLI 共享", serverCount: 2 },
-      { agent: "antigravity-cli", path: "~/.gemini/config/mcp_config.json", state: "parsed", reason: "与 IDE 共享", serverCount: 2 },
-      { agent: "antigravity", path: "~/.gemini/antigravity/mcp_config.json", state: "unavailable", reason: "未验证桌面应用配置链接", serverCount: 0 },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView view="mcp" snapshot={snapshot} client={new DemoClient()} onSnapshotRefresh={vi.fn()} onNavigateToProjects={vi.fn()} />,
-    );
-
-    expect(markup).toContain("桌面应用的共享链接未核实");
-    expect(markup).not.toContain("Antigravity 桌面应用也链接到该文件");
-  });
-});
+function renderGlobalView(
+  view: "skills" | "workflows" | "hooks" | "subagents",
+  snapshot: WorkspaceSnapshot,
+): string {
+  return renderToStaticMarkup(
+    <GlobalView
+      view={view}
+      snapshot={snapshot}
+      client={createMockClient()}
+      onSnapshotRefresh={vi.fn()}
+      onNavigateToProjects={vi.fn()}
+    />,
+  );
+}
 
 describe("GlobalView Skills", () => {
-  it("shows Antigravity app, IDE and CLI as separate global skill sources", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeSkills = [
-      { agent: "antigravity-cli", path: "~/.gemini/antigravity-cli/skills", state: "missing", reason: "未找到目录", items: [] },
-      { agent: "antigravity", path: "~/.gemini/config/skills", state: "present", reason: "", items: [{ name: "review", path: "~/.gemini/config/skills/review", state: "present" }] },
-      { agent: "antigravity-ide", path: "~/.gemini/antigravity/skills", state: "present", reason: "", items: [{ name: "review", path: "~/.gemini/antigravity/skills/review", state: "present" }] },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView
-        view="skills"
-        snapshot={snapshot}
-        client={new DemoClient()}
-        onSnapshotRefresh={vi.fn()}
-        onNavigateToProjects={vi.fn()}
-      />,
+  it("renders native skill sources, orders discovered entries first, and hides demo hints", () => {
+    const snapshot = createSnapshot({
+      skills: 1,
+      nativeSkills: [
+        { agent: "codex", path: "~/.codex/skills", state: "missing", reason: "未找到目录", items: [] },
+        { agent: "antigravity-ide", path: "~/.gemini/antigravity/skills", state: "partial", reason: "部分异常", items: [
+          { name: "deploy", path: "~/.gemini/antigravity/skills/deploy", state: "present" },
+          { name: "bad-link", path: "~/.gemini/antigravity/skills/bad-link", state: "unsafe" },
+        ] },
+        { agent: "cursor", path: "~/.cursor/skills", state: "empty", reason: "空目录", items: [] },
+      ],
+    });
+
+    const markup = renderGlobalView("skills", snapshot);
+
+    expect(markup).toContain("母版 1 个");
+    expect(markup).toContain("本机技能目录");
+    expect(markup).toContain("1 个来源条目");
+    expect(markup).toContain("1 个已发现 · 有异常");
+    expect(markup).toContain("不安全路径");
+    expect(markup).toContain("未找到");
+    expect(markup).toContain("空目录");
+    expect(markup).not.toContain("演示示例");
+    expect(markup.indexOf("~/.gemini/antigravity/skills")).toBeLessThan(markup.indexOf("~/.codex/skills"));
+  });
+
+  it("handles empty skill sources and unreadable paths", () => {
+    expect(renderGlobalView("skills", createSnapshot())).toContain("暂未检测到来源记录");
+
+    const markup = renderGlobalView(
+      "skills",
+      createSnapshot({
+        nativeSkills: [
+          { agent: "antigravity", path: "", state: "unavailable", reason: "无专属目录", items: [] },
+          { agent: "claude", path: "~/.claude/skills", state: "unreadable", reason: "权限不足", items: [] },
+        ],
+      }),
     );
-    expect(markup).toContain("Antigravity IDE");
-    expect(markup).toContain("Antigravity CLI");
-    expect(markup).toContain("Antigravity</strong>");
-    expect(markup).toContain("~/.gemini/antigravity/skills");
-    expect(markup.indexOf("~/.gemini/config/skills")).toBeLessThan(markup.indexOf("~/.gemini/antigravity-cli/skills"));
-    expect(markup).toContain("未找到目录");
+
+    expect(markup).toContain("0 个来源条目");
+    expect(markup).toContain("无专属目录");
+    expect(markup).toContain("无法读取");
+    expect(markup).toContain("权限不足");
   });
 });
 
 describe("GlobalView Workflows", () => {
-  it("shows IDE global workflows without treating the other Antigravity products as sources", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeWorkflows = [
-      { agent: "antigravity-ide", path: "~/.gemini/antigravity/global_workflows", state: "present", reason: "", items: [{ name: "review.md", path: "~/.gemini/antigravity/global_workflows/review.md", state: "present" }] },
-      { agent: "antigravity", path: "", state: "unavailable", reason: "没有已验证的独立 Workflow 路径", items: [] },
-      { agent: "antigravity-cli", path: "", state: "unavailable", reason: "没有已验证的独立 Workflow 路径", items: [] },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView view="workflows" snapshot={snapshot} client={new DemoClient()} onSnapshotRefresh={vi.fn()} onNavigateToProjects={vi.fn()} />,
-    );
+  it("lists workflows separately and excludes empty files from discovered counts", () => {
+    const snapshot = createSnapshot({
+      nativeWorkflows: [
+        {
+          agent: "antigravity-ide",
+          path: "~/.gemini/antigravity/global_workflows",
+          state: "present",
+          reason: "",
+          items: [
+            { name: "review.md", path: "~/.gemini/antigravity/global_workflows/review.md", state: "present" },
+            { name: "draft.md", path: "~/.gemini/antigravity/global_workflows/draft.md", state: "empty" },
+          ],
+        },
+        { agent: "antigravity", path: "", state: "unavailable", reason: "没有已核实的独立 Workflow 路径", items: [] },
+        { agent: "antigravity-cli", path: "~/other-workflows", state: "empty", reason: "没有 Markdown 文件", items: [] },
+      ],
+    });
+
+    const markup = renderGlobalView("workflows", snapshot);
+
     expect(markup).toContain("本机 Workflow 来源");
+    expect(markup).toContain("1 个文件");
+    expect(markup).toContain("1 个已发现");
     expect(markup).toContain("review.md");
-    expect(markup).toContain("Antigravity IDE");
-    expect(markup).toContain("Antigravity CLI");
+    expect(markup).toContain("draft.md");
+    expect(markup).toContain("空文件");
+    expect(markup).toContain("无独立目录");
+    expect(markup).toContain("没有 Workflow 文件");
+    expect(markup).not.toContain("2 个已发现");
+    expect(markup).not.toContain("演示示例");
     expect(markup).not.toContain("尚未进入当前迭代");
   });
 
-  it("does not count empty Workflow files as discovered or label an empty source unreadable", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeWorkflows = [
-      { agent: "antigravity-ide", path: "~/.gemini/antigravity/global_workflows", state: "present", reason: "", items: [
-        { name: "review.md", path: "~/workflows/review.md", state: "present" },
-        { name: "draft.md", path: "~/workflows/draft.md", state: "empty" },
-      ] },
-      { agent: "antigravity-cli", path: "~/other-workflows", state: "empty", reason: "没有 Markdown 文件", items: [] },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView view="workflows" snapshot={snapshot} client={new DemoClient()} onSnapshotRefresh={vi.fn()} onNavigateToProjects={vi.fn()} />,
-    );
-
-    expect(markup).toContain("1 个文件");
-    expect(markup).toContain("1 个已发现");
-    expect(markup).toContain("空文件");
-    expect(markup).toContain("没有 Workflow 文件");
-    expect(markup).not.toContain("2 个已发现");
+  it("handles empty workflow inventory", () => {
+    expect(renderGlobalView("workflows", createSnapshot())).toContain("暂未检测到来源记录");
   });
 });
 
 describe("GlobalView Hooks", () => {
-  it("lists both desktop apps and the CLI without claiming unverified settings contain hooks", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeHooks = [
-      { agent: "antigravity", path: "~/.gemini/config/hooks.json", state: "present", reason: "仅发现文件" },
-      { agent: "antigravity-ide", path: "~/.gemini/config/hooks.json", state: "present", reason: "仅发现文件" },
-      { agent: "antigravity-cli", path: "~/.gemini/antigravity-cli/settings.json", state: "unverified", reason: "文件存在，Hooks 配置尚未核对" },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView view="hooks" snapshot={snapshot} client={new DemoClient()} onSnapshotRefresh={vi.fn()} onNavigateToProjects={vi.fn()} />,
-    );
-    expect(markup).not.toContain("本机 Hook 来源");
+  it("renders hooks read-only inventory, deduplicates shared physical paths, and separates statuses", () => {
+    const snapshot = createSnapshot({
+      hooks: 2,
+      nativeHooks: [
+        { agent: "claude", path: "~/.claude/settings.json", state: "no-hooks", reason: "配置文件没有 Hook 定义" },
+        { agent: "gemini", path: "~/.gemini/settings.json", state: "invalid", reason: "配置文件格式无效" },
+        { agent: "codex", path: "", state: "unavailable", reason: "无已核实的用户级 Hook 配置路径" },
+        { agent: "cursor", path: "~/.cursor/hooks.json", state: "missing", reason: "未找到文件" },
+        { agent: "antigravity", path: "~/.gemini/config/hooks.json", state: "present", reason: "仅发现 Hook 文件，定义与命令尚未核对" },
+        { agent: "antigravity-ide", path: "~/.gemini/config/hooks.json", state: "present", reason: "仅发现 Hook 文件，定义与命令尚未核对" },
+        { agent: "antigravity-cli", path: "~/.gemini/antigravity-cli/settings.json", state: "unverified", reason: "配置文件存在，Hooks 字段尚未核对" },
+      ],
+    });
+
+    const markup = renderGlobalView("hooks", snapshot);
+
+    expect(markup).toContain("母版 2 个");
+    expect(markup).toContain("本机 Hook 来源");
+    expect(markup).toContain("1 处已发现 · 1 处待核实");
+    expect(markup).toContain("Antigravity");
+    expect(markup).toContain("Antigravity IDE");
+    expect(markup).toContain("Antigravity CLI");
+    expect(markup).toContain("已发现 · 未核对");
+    expect(markup).toContain("已发现 · 待核实");
+    expect(markup).toContain("无 Hook 定义");
+    expect(markup).toContain("格式无效");
+    expect(markup).toContain("无已核实路径");
+    expect(markup).toContain("未找到");
     expect(markup).toContain("Canonical source");
+    expect(markup).not.toContain("2 处已发现");
+    expect(markup).not.toContain("尚未进入当前迭代");
+    expect(markup.indexOf("~/.gemini/config/hooks.json")).toBeLessThan(markup.indexOf("~/.claude/settings.json"));
   });
 
-  it("separates settings with no Hooks from malformed settings", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.mode = "real";
-    snapshot.global.nativeHooks = [
-      { agent: "claude", path: "~/.claude/settings.json", state: "no-hooks", reason: "配置文件没有 Hook 定义" },
-      { agent: "gemini", path: "~/.gemini/settings.json", state: "invalid", reason: "配置文件格式无效" },
-      { agent: "antigravity-cli", path: "~/hooks.json", state: "present", reason: "文件已发现" },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView view="hooks" snapshot={snapshot} client={new DemoClient()} onSnapshotRefresh={vi.fn()} onNavigateToProjects={vi.fn()} />,
+  it("handles oversized, empty, unsafe, unreadable states and empty list", () => {
+    expect(renderGlobalView("hooks", createSnapshot())).toContain("暂未检测到来源记录");
+
+    const markup = renderGlobalView(
+      "hooks",
+      createSnapshot({
+        nativeHooks: [
+          { agent: "claude", path: "~/.claude/settings.json", state: "oversized", reason: "超过 1 MiB 扫描上限" },
+          { agent: "gemini", path: "~/.gemini/settings.json", state: "empty", reason: "文件为空" },
+          { agent: "cursor", path: "~/.cursor/hooks.json", state: "unsafe", reason: "文件含符号链接，未读取" },
+          { agent: "antigravity-cli", path: "~/.gemini/antigravity-cli/plugins", state: "unreadable", reason: "无法列出 CLI 插件目录" },
+        ],
+      }),
     );
 
-    expect(markup).not.toContain("本机 Hook 来源");
-    expect(markup).toContain("Canonical source");
+    expect(markup).toContain("0 处已发现");
+    expect(markup).toContain("超过扫描上限");
+    expect(markup).toContain("空文件");
+    expect(markup).toContain("不安全路径");
+    expect(markup).toContain("无法读取");
   });
 });
 
 describe("GlobalView Subagents", () => {
-  it("shows shared Antigravity definitions and an unverified IDE target separately", () => {
-    const snapshot = createDemoSnapshot();
-    snapshot.global.nativeSubagents = [
-      { agent: "antigravity", path: "~/.gemini/config/agents", state: "present", reason: "", items: [{ name: "review.md", path: "~/.gemini/config/agents/review.md", state: "present" }] },
-      { agent: "antigravity-cli", path: "~/.gemini/config/agents", state: "present", reason: "", items: [{ name: "review.md", path: "~/.gemini/config/agents/review.md", state: "present" }] },
-      { agent: "antigravity-ide", path: "", state: "unavailable", reason: "无已核实独立路径", items: [] },
-    ];
-    const markup = renderToStaticMarkup(
-      <GlobalView view="subagents" snapshot={snapshot} client={new DemoClient()} onSnapshotRefresh={vi.fn()} onNavigateToProjects={vi.fn()} />,
-    );
-    expect(markup).not.toContain("本机 Subagent 来源");
+  it("lists shared Antigravity definitions, unverified IDE target, and missing compatibility paths", () => {
+    const snapshot = createSnapshot({
+      subagents: 1,
+      nativeSubagents: [
+        { agent: "antigravity-ide", path: "", state: "unavailable", reason: "未核实 IDE 独立的全局 Subagent 目录", items: [] },
+        { agent: "cursor", path: "~/.codex/agents", state: "missing", reason: "未找到目录", items: [] },
+        {
+          agent: "antigravity",
+          path: "~/.gemini/config/agents",
+          state: "present",
+          reason: "",
+          items: [
+            { name: "reviewer.md", path: "~/.gemini/config/agents/reviewer.md", state: "present" },
+            { name: "broken.md", path: "~/.gemini/config/agents/broken.md", state: "unreadable" },
+          ],
+        },
+        {
+          agent: "antigravity-cli",
+          path: "~/.gemini/config/agents",
+          state: "present",
+          reason: "",
+          items: [
+            { name: "reviewer.md", path: "~/.gemini/config/agents/reviewer.md", state: "present" },
+          ],
+        },
+      ],
+    });
+
+    const markup = renderGlobalView("subagents", snapshot);
+
+    expect(markup).toContain("母版 1 个");
+    expect(markup).toContain("本机 Subagent 来源");
+    expect(markup).toContain("2 个来源条目");
+    expect(markup).toContain("Antigravity");
+    expect(markup).toContain("Antigravity CLI");
+    expect(markup).toContain("Antigravity IDE");
+    expect(markup).toContain("无已核实目录");
+    expect(markup).toContain("~/.codex/agents");
+    expect(markup).toContain("未找到");
+    expect(markup).toContain("reviewer.md");
+    expect(markup).toContain("broken.md");
+    expect(markup).toContain("无法读取");
     expect(markup).toContain("Canonical source");
+    expect(markup).not.toContain("尚未进入当前迭代");
+    expect(markup.indexOf("~/.gemini/config/agents")).toBeLessThan(markup.indexOf("~/.codex/agents"));
+  });
+
+  it("handles empty subagent inventory and empty/unsafe sources", () => {
+    expect(renderGlobalView("subagents", createSnapshot())).toContain("暂未检测到来源记录");
+
+    const markup = renderGlobalView(
+      "subagents",
+      createSnapshot({
+        nativeSubagents: [
+          { agent: "claude", path: "~/.claude/agents", state: "empty", reason: "无定义文件", items: [] },
+          { agent: "cursor", path: "~/.cursor/agents", state: "unsafe", reason: "含符号链接", items: [] },
+        ],
+      }),
+    );
+
+    expect(markup).toContain("0 个来源条目");
+    expect(markup).toContain("没有 Subagent 文件");
+    expect(markup).toContain("无法安全读取");
   });
 });

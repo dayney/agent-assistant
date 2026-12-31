@@ -1,6 +1,23 @@
+//! adapter 模块 — Agent 能力适配层
+//!
+//! 维护全局支持的 Agent 列表（`SPECS`）及其各自的文件系统映射规则，
+//! 并提供以下业务能力：
+//!
+//! - `names()`：返回所有已知 Agent 名称列表
+//! - `memory_target()`：根据 Agent 和作用域（user/project）计算目标文件路径
+//! - `supports_mcp()`：判断该 Agent 是否支持 MCP 配置注入
+//! - `mcp_target()`：计算该 Agent 的 MCP 配置文件目标路径和注入方式
+//!
+//! **扩展指南**：新增 Agent 支持时，只需在 `SPECS` 常量数组和对应的 MCP `ADAPTERS` 表中各添加一行。
+
 use crate::core::source::Memory;
 use std::path::{Path, PathBuf};
 
+/// 单个 Agent 的规则文件映射规格
+///
+/// `user_memory`：用户级（~/ 为根）目标路径，`None` 表示该 Agent 不支持用户级规则
+/// `project_memory`：项目级（项目工作区为根）目标路径，所有 Agent 必须支持项目级
+/// `user_reason`：`user_memory=None` 的原因说明（展示在 UI 中帮助用户理解限制）
 #[derive(Clone, Copy)]
 struct AdapterSpec {
     name: &'static str,
@@ -9,10 +26,16 @@ struct AdapterSpec {
     user_reason: Option<&'static str>,
 }
 
+/// 已知所有 Agent 的规格定义表（按字母顺序排列）
+///
+/// 表中每一项映射：
+/// - `user_memory`：用户级规则文件路径（相对用户家目录）
+/// - `project_memory`：项目级规则文件路径（相对项目工作区根）
+/// - `user_reason`：若该 Agent 不支持用户级，说明原因（展示在 UI）
 const SPECS: &[AdapterSpec] = &[
     AdapterSpec { name: "amazonq", user_memory: None, project_memory: ".amazonq/rules/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "amp", user_memory: Some(".config/amp/AGENTS.md"), project_memory: "AGENTS.md", user_reason: None },
-    AdapterSpec { name: "antigravity", user_memory: None, project_memory: "AGENTS.md", user_reason: None },
+    AdapterSpec { name: "antigravity", user_memory: Some(".gemini/GEMINI.md"), project_memory: "GEMINI.md", user_reason: None },
     AdapterSpec { name: "augmentcode", user_memory: Some(".augment/rules/agent-assistant.md"), project_memory: ".augment/rules/agent-assistant.md", user_reason: None },
     AdapterSpec { name: "claude", user_memory: Some(".claude/CLAUDE.md"), project_memory: "CLAUDE.md", user_reason: None },
     AdapterSpec { name: "cline", user_memory: None, project_memory: ".clinerules/agent-assistant.md", user_reason: Some("Cline global rules live in ~/Documents/Cline/ (a non-XDG app path agent-assistant does not target); memory projects at project scope only (.clinerules/)") },
@@ -43,9 +66,12 @@ const SPECS: &[AdapterSpec] = &[
     AdapterSpec { name: "zed", user_memory: Some(".config/zed/AGENTS.md"), project_memory: "AGENTS.md", user_reason: None },
 ];
 
+/// Rule 文件的作用域枚举
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Scope {
+    /// 用户级：写入 `~/.*` 路径（全局生效）
     User,
+    /// 项目级：写入项目工作区内的特定路径
     Project,
 }
 
@@ -58,16 +84,30 @@ impl Scope {
     }
 }
 
+/// Rule 文件的磁盘写入目标信息
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct MemoryTarget {
+    /// 目标文件的绝对路径；`None` 表示该作用域不支持
     pub(crate) path: Option<PathBuf>,
+    /// 该作用域不支持的原因说明（展示给用户）
     pub(crate) reason: Option<String>,
 }
 
+/// 返回所有已知 Agent 的名称列表（按 SPECS 顺序）
 pub(crate) fn names() -> Vec<&'static str> {
     SPECS.iter().map(|spec| spec.name).collect()
 }
 
+/// 根据 Agent 名称和作用域，计算 Rule 文件的磁盘写入目标信息
+///
+/// - `agent`：业务 Agent ID（如 "cursor"、"codex"）
+/// - `scope`：`Scope::User` 或 `Scope::Project`
+/// - `native_root`：展开用户级路径的基准目录（通常为 `~`）
+/// - `project`：项目工作区目录（`scope=Project` 时必填）
+///
+/// 返回 `MemoryTarget`：
+/// - `path = Some(...)`：该 Agent 支持当前作用域，即目标文件路径
+/// - `path = None`：该 Agent 不支持当前作用域，`reason` 解释原因
 pub(crate) fn memory_target(
     agent: &str,
     scope: Scope,
@@ -127,9 +167,13 @@ pub(crate) fn render_memory(
 }
 
 fn find_spec(agent: &str) -> Result<&'static AdapterSpec, String> {
+    let canonical = match agent {
+        "antigravity-ide" | "antigravity-cli" => "antigravity",
+        _ => agent,
+    };
     SPECS
         .iter()
-        .find(|spec| spec.name == agent)
+        .find(|spec| spec.name == canonical)
         .ok_or_else(|| format!("unknown Agent {agent:?}"))
 }
 

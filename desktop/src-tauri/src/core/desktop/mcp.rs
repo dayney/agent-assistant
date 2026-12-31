@@ -1,8 +1,29 @@
+//! desktop/mcp 模块 — MCP 母版的保存/提升/推送/核验业务逻辑
+//!
+//! 实现以下 `Core` 方法：
+//!
+//! | 方法                       | 对应 Tauri 命令           | 说明                                         |
+//! |---------------------------|---------------------|-------------------------------------------------|
+//! | `promote_project_mcp()`   | `mcp_promote_project`   | 将项目 MCP 提升为全局母版            |
+//! | `promote_native_mcp()`    | `mcp_promote_native`    | 将 Agent 原生 MCP 提升为全局母版       |
+//! | `promote_native_mcp_force()`| `mcp_import_native_force` | 强制提升（覆盖已有冲突）       |
+//! | `save_global_mcp()`       | `mcp_save`              | 新建或更新全局 MCP 母版配置          |
+//! | `push_mcp_to_agent()`     | `mcp_push_to_agent`     | 将全局 MCP 母版推送写入 Agent 原生配置 |
+//! | `verify_mcp_in_agent()`   | `mcp_verify_in_agent`   | 核验 MCP 在 Agent 中的配置一致性和连通性 |
+//!
+//! ## 核心设计原则
+//!
+//! - **明文驱动架构**：凭据不做脱敏化/替换，用户填入的原始值直接写入 TOML。
+//! - **config_hash 求验（hash-gating）**：推送前计算母版内容的 SHA-256，
+//!   推送完成后写入 Agent 配置的 `_agent_assistant_hash` 字段，供快照层读取对比。
+//! - **文件锁保护**：所有写入均封装在 `with_lock` 内，防止并发修改同一配置文件。
+
 use super::mcp_adapter::{resolve_target, McpNativeFormat};
 use super::mcp_runtime::runtime_check;
 use super::model::{
-    CredentialConflict, McpPromotionResult, NativeMcpPromotionRequest, ProjectMcpPromotionRequest,
-    PushMcpToAgentRequest, PushMcpToAgentResult, SaveMcpRequest, SaveMcpResult,
+    CreateMcpRequest, CredentialConflict, McpPromotionResult, NativeMcpPromotionRequest,
+    ProjectMcpPromotionRequest, PushMcpToAgentRequest, PushMcpToAgentResult,
+    RemoveMcpFromAgentRequest, RemoveMcpFromAgentResult, SaveMcpRequest, SaveMcpResult,
     VerifyMcpInAgentRequest, VerifyMcpInAgentResult,
 };
 use super::rules::validate_project_root;
@@ -108,7 +129,9 @@ impl Core {
             .iter()
             .find(|existing| existing.id == server.id)
         {
-            if existing == server {
+            // 只比较运行时字段：config_hash 和 version 是内部追踪字段，
+            // 不应参与「是否同一份配置」的判断，否则 backfill 后会误判为不同配置。
+            if same_runtime_fields(existing, server) {
                 return Ok(McpPromotionResult {
                     id: server.id.clone(),
                     path: self.mcp_path(&server.id),
@@ -120,7 +143,15 @@ impl Core {
                 server.id
             ));
         }
-        source::write_mcp_server(&self.opts.home, server)?;
+        // 提升为全局时必须计算 config_hash：
+        // 原生配置读取的 server 对象没有 config_hash，直接写入母版后
+        // push_mcp_to_agent 找不到 hash，_agent_assistant_hash 永远写不进原生配置，
+        // 导致重启后 resolve_sync_state 返回 missing，状态无法持久化。
+        let mut server_with_hash = server.clone();
+        if server_with_hash.config_hash.is_empty() {
+            server_with_hash.config_hash = server_with_hash.compute_config_hash();
+        }
+        source::write_mcp_server(&self.opts.home, &server_with_hash)?;
         Ok(McpPromotionResult {
             id: server.id.clone(),
             path: self.mcp_path(&server.id),
@@ -141,7 +172,9 @@ impl Core {
             .iter()
             .find(|existing| existing.id == server.id)
         {
-            if existing == server {
+            // 只比较运行时字段：config_hash 和 version 是内部追踪字段，
+            // 不应参与「是否同一份配置」的判断，否则 push backfill 后会误判为需要 force-import。
+            if same_runtime_fields(existing, server) {
                 return Ok(McpPromotionResult {
                     id: server.id.clone(),
                     path: self.mcp_path(&server.id),
@@ -162,6 +195,8 @@ impl Core {
             for (key, value) in &server.env {
                 merged.env.insert(key.clone(), value.clone());
             }
+            // 运行时字段已更新，必须重算 config_hash 保持母版与原生配置的追踪一致性
+            merged.config_hash = merged.compute_config_hash();
             source::write_mcp_server(&self.opts.home, &merged)
                 .map_err(|error| format!("force-write global MCP {}: {error}", server.id))?;
             return Ok(McpPromotionResult {
@@ -170,8 +205,12 @@ impl Core {
                 status: "force-imported".to_string(),
             });
         }
-        // 母版中不存在，直接新建
-        source::write_mcp_server(&self.opts.home, server)?;
+        // 母版中不存在，直接新建；同样需要计算 config_hash
+        let mut server_with_hash = server.clone();
+        if server_with_hash.config_hash.is_empty() {
+            server_with_hash.config_hash = server_with_hash.compute_config_hash();
+        }
+        source::write_mcp_server(&self.opts.home, &server_with_hash)?;
         Ok(McpPromotionResult {
             id: server.id.clone(),
             path: self.mcp_path(&server.id),
@@ -186,6 +225,70 @@ impl Core {
             .join(format!("{id}.toml"))
             .to_string_lossy()
             .to_string()
+    }
+
+    pub(crate) fn create_global_mcp(
+        &self,
+        request: CreateMcpRequest,
+    ) -> Result<SaveMcpResult, String> {
+        let id = source::validate_mcp_id(&request.mcp_id)?;
+        let transport = request.transport.trim().to_ascii_lowercase();
+        match transport.as_str() {
+            "stdio" => {
+                if request.command.trim().is_empty() {
+                    return Err("STDIO MCP requires non-empty command".to_string());
+                }
+            }
+            "http" | "sse" => {
+                if request.url.trim().is_empty() {
+                    return Err(format!(
+                        "{} MCP requires non-empty url",
+                        transport.to_ascii_uppercase()
+                    ));
+                }
+            }
+            other => {
+                return Err(format!(
+                    "unsupported MCP transport `{other}`: expected stdio, http, or sse"
+                ));
+            }
+        }
+        self.with_lock(|| {
+            let global = source::load(&self.opts.home)
+                .map_err(|error| format!("load global MCP source: {error}"))?;
+            let path = self.opts.home.join("mcp").join(format!("{id}.toml"));
+            if global.mcp_servers.iter().any(|s| s.id == id) || path.exists() {
+                return Err(format!(
+                    "global MCP `{id}` already exists; refusing to overwrite"
+                ));
+            }
+            let name = if request.name.trim().is_empty() {
+                id.to_string()
+            } else {
+                request.name.trim().to_string()
+            };
+            let mut server = source::McpServer {
+                id: id.to_string(),
+                name,
+                description: request.description.trim().to_string(),
+                transport,
+                command: request.command.trim().to_string(),
+                url: request.url.trim().to_string(),
+                args: request.args,
+                recipe: request.recipe.trim().to_string(),
+                env: request.env,
+                headers: request.headers,
+                version: 1,
+                ..source::McpServer::default()
+            };
+            server.config_hash = server.compute_config_hash();
+            source::write_mcp_server(&self.opts.home, &server)
+                .map_err(|error| format!("create global MCP {id}: {error}"))?;
+            Ok(SaveMcpResult {
+                id: id.to_string(),
+                path: self.mcp_path(id),
+            })
+        })
     }
 
     pub(crate) fn save_global_mcp(&self, request: SaveMcpRequest) -> Result<SaveMcpResult, String> {
@@ -250,16 +353,27 @@ impl Core {
         self.with_lock(|| {
             let canonical =
                 source::load(&self.opts.home).map_err(|e| format!("load canonical: {e}"))?;
-            let server = canonical
+            let mut server = canonical
                 .mcp_servers
-                .iter()
+                .into_iter()
                 .find(|s| s.id == id)
                 .ok_or_else(|| format!("global MCP {id} not found"))?;
+
+            // ⚠️ [Bug Fix] 存量母版 TOML 可能没有 config_hash（提升时未计算，或历史数据）。
+            // 原因：push 时判断 `if !server.config_hash.is_empty()` 决定是否写入
+            //       _agent_assistant_hash，空 hash 被跳过导致原生配置永远不记录 hash，
+            //       重启后 resolve_sync_state 读到 pushed_hash=="" 直接返回 missing。
+            // 修复：push 前若 config_hash 为空，即时补算并写回母版，建立追踪链。
+            if server.config_hash.is_empty() {
+                server.config_hash = server.compute_config_hash();
+                source::write_mcp_server(&self.opts.home, &server)
+                    .map_err(|error| format!("backfill config_hash for MCP {id}: {error}"))?;
+            }
 
             let (was_present, body) = match spec.format {
                 McpNativeFormat::Toml => {
                     let mut root = read_toml_config(&target.physical_path)?;
-                    let was_present = merge_toml_mcp_entry(&mut root, id, server)?;
+                    let was_present = merge_toml_mcp_entry(&mut root, id, &server)?;
                     let body = toml::to_string_pretty(&root).map_err(|error| {
                         format!("serialize {}: {error}", target.physical_path.display())
                     })?;
@@ -267,7 +381,7 @@ impl Core {
                 }
                 McpNativeFormat::Json => {
                     let mut root = read_json_config(&target.physical_path)?;
-                    let was_present = merge_json_mcp_entry(&mut root, id, server)?;
+                    let was_present = merge_json_mcp_entry(&mut root, id, &server)?;
                     let body = serde_json::to_string_pretty(&root).map_err(|error| {
                         format!("serialize {}: {error}", target.physical_path.display())
                     })?;
@@ -282,12 +396,139 @@ impl Core {
             iox::atomic_write(&target.physical_path, body.as_bytes())
                 .map_err(|error| format!("write {}: {error}", target.physical_path.display()))?;
 
+            // 重新启用：成功写入目标 Agent 后，将其从 disabled_agents 移除并写回母版 TOML
+            if server.disabled_agents.iter().any(|a| a == agent) {
+                server.disabled_agents.retain(|a| a != agent);
+                source::write_mcp_server(&self.opts.home, &server).map_err(|error| {
+                    format!("clear disabled_agents for MCP {id}/{agent}: {error}")
+                })?;
+            }
+
             Ok(PushMcpToAgentResult {
                 agent: agent.to_string(),
                 path: format!("~/{}", target.logical_relative),
                 physical_path: format!("~/{}", target.physical_relative),
                 shared_target_id: target.shared_target_id,
                 status: if was_present { "updated" } else { "written" }.to_string(),
+            })
+        })
+    }
+
+    /// 停用指定 Agent 上的 MCP：
+    /// 1. 若母版中尚无该 `mcp_id`，先从该 Agent 原生配置解析并收录为全局母版（防止停用丢配置）；
+    /// 2. 若原生配置存在，按 JSON (`mcpServers`) 或 TOML (`mcp_servers`) 移除该节点，完整保留其他字段与服务；
+    /// 3. 将 `agent` 加入母版 `disabled_agents`（去重排序）并写回母版 TOML。
+    pub(crate) fn remove_mcp_from_agent(
+        &self,
+        request: RemoveMcpFromAgentRequest,
+    ) -> Result<RemoveMcpFromAgentResult, String> {
+        let id = source::validate_mcp_id(&request.mcp_id)?;
+        let agent = request.agent.trim();
+        if agent.is_empty() {
+            return Err("agent is required".to_string());
+        }
+        let (spec, target) = resolve_target(&self.opts.native_root, agent)?;
+        let parser_agent = resolve_parser_agent(spec.format, agent);
+        self.with_lock(|| {
+            let canonical =
+                source::load(&self.opts.home).map_err(|e| format!("load canonical: {e}"))?;
+            let existing = canonical.mcp_servers.into_iter().find(|s| s.id == id);
+
+            // 若原生文件存在，只读一次用于按需建母版及节点移除
+            let mut server = match existing {
+                Some(s) => s,
+                None => {
+                    if !target.physical_path.exists() {
+                        return Err(format!(
+                            "global MCP `{id}` not found and native config {} does not exist",
+                            target.physical_path.display()
+                        ));
+                    }
+                    let native_body =
+                        fs::read_to_string(&target.physical_path).map_err(|error| {
+                            format!("read {}: {error}", target.physical_path.display())
+                        })?;
+                    let mut native_server = parse_native_mcp_body(parser_agent, &native_body)?
+                        .into_iter()
+                        .find(|s| s.id == id)
+                        .ok_or_else(|| {
+                            format!("MCP `{id}` not found in canonical or native agent `{agent}`")
+                        })?;
+                    mcp::sanitize_imported_credentials(&mut native_server);
+                    native_server.version = 1;
+                    native_server.config_hash = native_server.compute_config_hash();
+                    native_server
+                }
+            };
+
+            let removed = if target.physical_path.exists() {
+                match spec.format {
+                    McpNativeFormat::Toml => {
+                        let mut root = read_toml_config(&target.physical_path)?;
+                        let removed = root
+                            .as_table_mut()
+                            .and_then(|t| t.get_mut("mcp_servers"))
+                            .and_then(toml::Value::as_table_mut)
+                            .and_then(|servers| servers.remove(id))
+                            .is_some();
+                        if removed {
+                            let body = toml::to_string_pretty(&root).map_err(|error| {
+                                format!("serialize {}: {error}", target.physical_path.display())
+                            })?;
+                            iox::atomic_write(&target.physical_path, body.as_bytes()).map_err(
+                                |error| {
+                                    format!("write {}: {error}", target.physical_path.display())
+                                },
+                            )?;
+                        }
+                        removed
+                    }
+                    McpNativeFormat::Json => {
+                        let mut root = read_json_config(&target.physical_path)?;
+                        let removed = root
+                            .as_object_mut()
+                            .and_then(|obj| obj.get_mut("mcpServers"))
+                            .and_then(Value::as_object_mut)
+                            .and_then(|servers| servers.remove(id))
+                            .is_some();
+                        if removed {
+                            let body = serde_json::to_string_pretty(&root).map_err(|error| {
+                                format!("serialize {}: {error}", target.physical_path.display())
+                            })?;
+                            iox::atomic_write(&target.physical_path, body.as_bytes()).map_err(
+                                |error| {
+                                    format!("write {}: {error}", target.physical_path.display())
+                                },
+                            )?;
+                        }
+                        removed
+                    }
+                }
+            } else {
+                false
+            };
+
+            if !server.disabled_agents.iter().any(|a| a == agent) {
+                server.disabled_agents.push(agent.to_string());
+                server.disabled_agents.sort();
+                server.disabled_agents.dedup();
+            }
+            if server.config_hash.is_empty() {
+                server.config_hash = server.compute_config_hash();
+            }
+            source::write_mcp_server(&self.opts.home, &server)
+                .map_err(|error| format!("persist disabled_agents for MCP {id}: {error}"))?;
+
+            Ok(RemoveMcpFromAgentResult {
+                agent: agent.to_string(),
+                path: format!("~/{}", target.logical_relative),
+                physical_path: format!("~/{}", target.physical_relative),
+                status: if removed {
+                    "disabled"
+                } else {
+                    "already-absent"
+                }
+                .to_string(),
             })
         })
     }
@@ -375,6 +616,22 @@ impl Core {
         } else {
             ("not-requested".to_string(), None)
         };
+        // 若执行了 runtime_check，将结果持久化到母版 TOML 的 [agent_runtime.<agent>] 节，
+        // 使得下次重启后 Snapshot 层能读取并恢复 🟢 状态，而不需要重新手动测试。
+        if request.runtime_check {
+            // 复用项目已有 time crate 生成 RFC3339 时间戳，避免重复手写 epoch 转换
+            let verified_at = time::OffsetDateTime::now_utc()
+                .format(&time::format_description::well_known::Rfc3339)
+                .map_err(|e| format!("format runtime verified_at timestamp: {e}"))?;
+            let record = source::AgentRuntimeRecord {
+                status: runtime_status.clone(),
+                verified_at,
+            };
+            // 写入失败只记录日志，不影响主流程返回值
+            if let Err(e) = source::write_mcp_agent_runtime(&self.opts.home, id, agent, &record) {
+                eprintln!("[warn] write_mcp_agent_runtime {id}/{agent}: {e}");
+            }
+        }
         Ok(VerifyMcpInAgentResult {
             agent: agent.to_string(),
             path: path_str,
@@ -387,6 +644,21 @@ impl Core {
             runtime_detail,
         })
     }
+}
+
+/// 对比两个 McpServer 的所有用户配置字段（name/recipe/command/url/args/env/headers），
+/// 只排除 config_hash 和 version 这两个内部追踪字段。
+/// 用于 promote 路径的"是否已是同一份配置"判断，避免因 backfill 造成的误判：
+/// - config_hash 在 promote 新建时由 Rust 补算写入，从原生配置 promote 过来时为空，不能用于比较
+/// - version 是自增计数器，同样不代表配置内容的差异
+fn same_runtime_fields(a: &source::McpServer, b: &source::McpServer) -> bool {
+    a.name == b.name
+        && a.recipe == b.recipe
+        && a.command == b.command
+        && a.url == b.url
+        && a.args == b.args
+        && a.env == b.env
+        && a.headers == b.headers
 }
 
 fn read_json_config(path: &std::path::Path) -> Result<Value, String> {
@@ -733,7 +1005,20 @@ fn set_toml_map(
     }
 }
 
-fn mcp_mismatched_fields(expected: &source::McpServer, actual: &source::McpServer) -> Vec<String> {
+fn resolve_parser_agent(format: McpNativeFormat, agent: &str) -> &str {
+    if format == McpNativeFormat::Toml {
+        "codex"
+    } else if matches!(agent, "antigravity" | "antigravity-ide" | "antigravity-cli") {
+        "antigravity"
+    } else {
+        agent
+    }
+}
+
+pub(super) fn mcp_mismatched_fields(
+    expected: &source::McpServer,
+    actual: &source::McpServer,
+) -> Vec<String> {
     let mut fields = Vec::new();
     // canonical 存脱敏占位符时，原生配置仍不能保留占位符。
     // 占位符只表示“母版没有可直接展示的命令”，适配必须先写入真实可执行命令，
@@ -1289,6 +1574,7 @@ mod tests {
             transport: String::new(),
             package: String::new(),
             runner: String::new(),
+            ..Default::default()
         };
 
         let (status, detail) = super::runtime_check(&server, None);
@@ -1457,5 +1743,680 @@ mod tests {
         let entry = &root["mcpServers"]["f2c-mcp"];
         assert_eq!(entry["command"], node.to_string_lossy().as_ref());
         assert_eq!(entry["args"], serde_json::json!(args));
+    }
+
+    /// 端到端验证：「适配」操作写入 _agent_assistant_hash → 模拟重启（重新 read_snapshot）→
+    /// syncState 必须是 "synced" 而不是 "missing"。
+    ///
+    /// 这是核心持久化测试：复现用户反馈的「每次重启后状态恢复为灰色」Bug，
+    /// 并验证修复后每次重启都能正确还原适配状态。
+    #[test]
+    fn push_then_restart_keeps_sync_state_synced() {
+        let dir = TestDir::new("mcp-persist-restart");
+        let opts = options(&dir);
+
+        // 1. 准备母版 MCP（无 config_hash，模拟历史存量数据）
+        fs::create_dir_all(opts.home.join("mcp")).unwrap();
+        fs::write(
+            opts.home.join("mcp/chrome-devtools.toml"),
+            "[server]\nname = \"chrome-devtools\"\ncommand = \"node\"\nargs = [\"-y\", \"chrome-devtools-mcp@latest\"]\nversion = 0\n",
+        )
+        .unwrap();
+
+        // 2. 准备 Antigravity IDE native root（antigravity-ide 使用 ~/.gemini/config/mcp_config.json）
+        fs::create_dir_all(opts.native_root.join(".gemini/config")).unwrap();
+        fs::write(
+            opts.native_root.join(".gemini/config/mcp_config.json"),
+            r#"{"mcpServers":{"existing":{"command":"keep"}}}"#,
+        )
+        .unwrap();
+        // antigravity-ide 的路径是 ~/.gemini/antigravity/mcp_config.json（symlink → config）
+        fs::create_dir_all(opts.native_root.join(".gemini/antigravity")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(
+                "../config/mcp_config.json",
+                opts.native_root.join(".gemini/antigravity/mcp_config.json"),
+            )
+            .unwrap();
+        }
+
+        // 3. 准备 agent-assistant.toml（注册 antigravity agent）
+        fs::create_dir_all(&opts.home).unwrap();
+        fs::write(
+            opts.home.join("agent-assistant.toml"),
+            "[agents.antigravity]\nenabled = true\n",
+        )
+        .unwrap();
+
+        let core = Core::new(opts.clone());
+
+        // 4. 执行「适配」（push）——此时母版 config_hash 为空，backfill 逻辑应自动补算
+        let push_result = core
+            .push_mcp_to_agent(super::super::model::PushMcpToAgentRequest {
+                mcp_id: "chrome-devtools".to_string(),
+                agent: "antigravity-ide".to_string(),
+            })
+            .expect("push_mcp_to_agent 应成功");
+        assert_eq!(push_result.status, "written", "首次推送应返回 written");
+
+        // 5. 验证：母版 TOML 现在应该有 config_hash（backfill 写回）
+        let raw = fs::read_to_string(opts.home.join("mcp/chrome-devtools.toml")).unwrap();
+        assert!(
+            raw.contains("config_hash"),
+            "push 后母版 TOML 必须包含 config_hash 字段（backfill），实际内容：\n{raw}"
+        );
+
+        // 6. 验证：原生配置文件必须包含 _agent_assistant_hash
+        let native_json =
+            fs::read_to_string(opts.native_root.join(".gemini/config/mcp_config.json")).unwrap();
+        let native: serde_json::Value = serde_json::from_str(&native_json).unwrap();
+        let hash_in_native = native["mcpServers"]["chrome-devtools"]
+            .get("_agent_assistant_hash")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        assert!(
+            !hash_in_native.is_empty(),
+            "_agent_assistant_hash 必须写入原生配置，实际 JSON：\n{native_json}"
+        );
+
+        // 7. 验证：母版 config_hash 与原生 _agent_assistant_hash 一致
+        let canonical = crate::core::source::load(&opts.home).unwrap();
+        let server = canonical
+            .mcp_servers
+            .iter()
+            .find(|s| s.id == "chrome-devtools")
+            .expect("mother TOML 必须存在 chrome-devtools");
+        assert_eq!(
+            server.config_hash, hash_in_native,
+            "母版 config_hash 与原生 _agent_assistant_hash 必须一致"
+        );
+
+        // 8. 模拟重启：重新构造 Core（新进程语义）并 read_snapshot
+        let core_after_restart = Core::new(opts.clone());
+        let snapshot = core_after_restart
+            .read_snapshot()
+            .expect("重启后 read_snapshot 必须成功");
+
+        // 9. 核心断言：重启后 chrome-devtools 的 antigravity-ide adapter syncState 必须是 synced
+        let mcp_item = snapshot
+            .global
+            .mcp
+            .iter()
+            .find(|m| m.server_id == "chrome-devtools")
+            .expect("Snapshot 中必须包含 chrome-devtools");
+
+        let adapter = mcp_item
+            .adapters
+            .iter()
+            .find(|a| a.agent == "antigravity-ide")
+            .expect("必须包含 antigravity-ide adapter");
+
+        assert_eq!(
+            adapter.sync_state, "synced",
+            "重启后 syncState 必须是 synced，不能是 missing/mismatch。\
+            \n这是「每次重启都需要手动再次适配」Bug 的核心回归测试。\
+            \n实际值：{}",
+            adapter.sync_state
+        );
+    }
+
+    #[test]
+    fn mcp_runtime_status_persisted_and_restores_green_dot_after_restart() {
+        let dir = TestDir::new("mcp-runtime-persist-test");
+        let opts = options(&dir);
+
+        // 1. 准备全局 chrome-devtools 母版
+        let server = source::McpServer {
+            id: "chrome-devtools".to_string(),
+            name: "chrome-devtools".to_string(),
+            recipe: "chrome-devtools".to_string(),
+            runner: "npx".to_string(),
+            package: "chrome-devtools-mcp@latest".to_string(),
+            args: vec!["--no-usage-statistics".to_string()],
+            ..source::McpServer::default()
+        };
+        source::write_mcp_server(&opts.home, &server).unwrap();
+
+        // 2. 准备 cursor 原生目录与配置
+        fs::create_dir_all(opts.native_root.join(".cursor")).unwrap();
+        fs::write(
+            opts.native_root.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{}}"#,
+        )
+        .unwrap();
+
+        // 3. 注册 cursor
+        fs::create_dir_all(&opts.home).unwrap();
+        fs::write(
+            opts.home.join("agent-assistant.toml"),
+            "[agents.cursor]\nenabled = true\n",
+        )
+        .unwrap();
+
+        let core = Core::new(opts.clone());
+
+        // 4. 执行适配推送
+        let push_result = core
+            .push_mcp_to_agent(super::super::model::PushMcpToAgentRequest {
+                mcp_id: "chrome-devtools".to_string(),
+                agent: "cursor".to_string(),
+            })
+            .expect("push 应成功");
+        assert_eq!(push_result.status, "written");
+
+        // 5. 模拟测试通过并写回 agent_runtime
+        let record = source::AgentRuntimeRecord {
+            status: "functional-passed".to_string(),
+            verified_at: "2026-10-01T15:30:00Z".to_string(),
+        };
+        source::write_mcp_agent_runtime(&opts.home, "chrome-devtools", "cursor", &record)
+            .expect("持久化写入 agent_runtime 应成功");
+
+        // 6. 验证母版 TOML 确实包含了 [agent_runtime.cursor]
+        let toml_content = fs::read_to_string(opts.home.join("mcp/chrome-devtools.toml")).unwrap();
+        assert!(
+            toml_content.contains("[agent_runtime.cursor]"),
+            "TOML 中必须持久化保存 [agent_runtime.cursor]，实际内容：\n{toml_content}"
+        );
+        assert!(toml_content.contains("functional-passed"));
+
+        // 7. 模拟桌面客户端重启：构造全新 Core 实例并重新加载 Snapshot
+        let core_after_restart = Core::new(opts.clone());
+        let snapshot = core_after_restart
+            .read_snapshot()
+            .expect("重启后读取快照必须成功");
+
+        let mcp_item = snapshot
+            .global
+            .mcp
+            .iter()
+            .find(|m| m.server_id == "chrome-devtools")
+            .expect("必须找到 chrome-devtools");
+
+        let cursor_adapter = mcp_item
+            .adapters
+            .iter()
+            .find(|a| a.agent == "cursor")
+            .expect("必须找到 cursor adapter");
+
+        // 8. 核心断言：重启后 lastRuntimeStatus 必须是 functional-passed，前端据此亮 🟢
+        assert_eq!(
+            cursor_adapter.last_runtime_status, "functional-passed",
+            "重启后 last_runtime_status 必须为 functional-passed，前端据此恢复 🟢 绿灯，绝不能是空字符串导致变灰 ⚫"
+        );
+        assert_eq!(
+            cursor_adapter.sync_state, "synced",
+            "重启后 sync_state 必须保持 synced"
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn run_real_verify_on_cursor() {
+        let core = Core::from_env().expect("Core::from_env 必须成功");
+        let result = core
+            .verify_mcp_in_agent(super::super::model::VerifyMcpInAgentRequest {
+                mcp_id: "chrome-devtools".to_string(),
+                agent: "cursor".to_string(),
+                runtime_check: true,
+                test_target: None,
+            })
+            .expect("verify 应成功");
+        println!("\n====== REAL VERIFY RESULT ======");
+        println!("runtime_status: {}", result.runtime_status);
+        println!("status: {}", result.status);
+        if let Some(detail) = &result.runtime_detail {
+            println!("latency: {:?}ms", detail.latency_ms);
+            println!("tool_count: {:?}", detail.tool_count);
+            for c in &detail.checks {
+                println!(
+                    "  stage [{}]: status={} msg={}",
+                    c.stage, c.status, c.message
+                );
+            }
+        }
+        println!("================================\n");
+        assert_eq!(result.runtime_status, "functional-passed");
+    }
+
+    #[test]
+    #[ignore]
+    fn run_real_verify_all_agents() {
+        let core = Core::from_env().expect("Core::from_env 必须成功");
+        let agents = ["cursor", "codex", "antigravity-ide", "antigravity"];
+        for agent in agents {
+            match core.verify_mcp_in_agent(super::super::model::VerifyMcpInAgentRequest {
+                mcp_id: "chrome-devtools".to_string(),
+                agent: agent.to_string(),
+                runtime_check: true,
+                test_target: None,
+            }) {
+                Ok(res) => println!(
+                    "{agent}: runtime_status={} status={}",
+                    res.runtime_status, res.status
+                ),
+                Err(err) => println!("{agent}: error={err}"),
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn dump_chrome_devtools_snapshot() {
+        let core = Core::from_env().expect("Core::from_env 必须成功");
+        let snapshot = core.read_snapshot().expect("read_snapshot 必须成功");
+        let mcp = snapshot
+            .global
+            .mcp
+            .iter()
+            .find(|m| m.server_id == "chrome-devtools")
+            .expect("found chrome-devtools");
+        for a in &mcp.adapters {
+            println!(
+                "ADAPTER: agent={} sync_state={} last_runtime_status={:?}",
+                a.agent, a.sync_state, a.last_runtime_status
+            );
+        }
+    }
+
+    #[test]
+    fn create_global_mcp_supports_stdio_and_http_and_rejects_duplicate() {
+        let dir = TestDir::new("mcp-create-test");
+        let opts = options(&dir);
+        let core = Core::new(opts.clone());
+
+        let stdio = core
+            .create_global_mcp(super::super::model::CreateMcpRequest {
+                mcp_id: "local-search".to_string(),
+                name: "Local Search".to_string(),
+                description: "测试本地检索".to_string(),
+                transport: "stdio".to_string(),
+                command: "npx".to_string(),
+                args: vec!["-y".to_string(), "example-mcp@1.0.0".to_string()],
+                url: String::new(),
+                env: std::collections::BTreeMap::from([(
+                    "API_KEY".to_string(),
+                    "fixture-placeholder-value".to_string(),
+                )]),
+                headers: std::collections::BTreeMap::new(),
+                recipe: String::new(),
+            })
+            .expect("create STDIO MCP should succeed");
+        assert_eq!(stdio.id, "local-search");
+
+        let http = core
+            .create_global_mcp(super::super::model::CreateMcpRequest {
+                mcp_id: "remote-sse".to_string(),
+                name: "Remote SSE".to_string(),
+                description: "测试远程 SSE".to_string(),
+                transport: "sse".to_string(),
+                command: String::new(),
+                args: Vec::new(),
+                url: "https://mcp.example.com/sse".to_string(),
+                env: std::collections::BTreeMap::new(),
+                headers: std::collections::BTreeMap::from([(
+                    "Authorization".to_string(),
+                    "Bearer fixture-token".to_string(),
+                )]),
+                recipe: String::new(),
+            })
+            .expect("create SSE MCP should succeed");
+        assert_eq!(http.id, "remote-sse");
+
+        // 重名拒绝覆盖（Fail-Fast）
+        let dup_err = core
+            .create_global_mcp(super::super::model::CreateMcpRequest {
+                mcp_id: "local-search".to_string(),
+                name: "Duplicate".to_string(),
+                description: String::new(),
+                transport: "stdio".to_string(),
+                command: "node".to_string(),
+                args: Vec::new(),
+                url: String::new(),
+                env: std::collections::BTreeMap::new(),
+                headers: std::collections::BTreeMap::new(),
+                recipe: String::new(),
+            })
+            .expect_err("duplicate MCP id must be rejected");
+        assert!(dup_err.contains("already exists"));
+
+        // 缺少 command / url 或非法 transport 必须报错
+        assert!(core
+            .create_global_mcp(super::super::model::CreateMcpRequest {
+                mcp_id: "bad-stdio".to_string(),
+                name: "Bad".to_string(),
+                description: String::new(),
+                transport: "stdio".to_string(),
+                command: "   ".to_string(),
+                args: Vec::new(),
+                url: String::new(),
+                env: std::collections::BTreeMap::new(),
+                headers: std::collections::BTreeMap::new(),
+                recipe: String::new(),
+            })
+            .is_err());
+        assert!(core
+            .create_global_mcp(super::super::model::CreateMcpRequest {
+                mcp_id: "bad-http".to_string(),
+                name: "Bad".to_string(),
+                description: String::new(),
+                transport: "http".to_string(),
+                command: String::new(),
+                args: Vec::new(),
+                url: String::new(),
+                env: std::collections::BTreeMap::new(),
+                headers: std::collections::BTreeMap::new(),
+                recipe: String::new(),
+            })
+            .is_err());
+        assert!(core
+            .create_global_mcp(super::super::model::CreateMcpRequest {
+                mcp_id: "bad-transport".to_string(),
+                name: "Bad".to_string(),
+                description: String::new(),
+                transport: "grpc".to_string(),
+                command: "node".to_string(),
+                args: Vec::new(),
+                url: String::new(),
+                env: std::collections::BTreeMap::new(),
+                headers: std::collections::BTreeMap::new(),
+                recipe: String::new(),
+            })
+            .is_err());
+
+        // 持久化与 Snapshot transport 推导校验
+        let canonical = source::load(&opts.home).unwrap();
+        let saved_stdio = canonical
+            .mcp_servers
+            .iter()
+            .find(|s| s.id == "local-search")
+            .unwrap();
+        assert_eq!(saved_stdio.version, 1);
+        assert!(!saved_stdio.config_hash.is_empty());
+
+        let snapshot = core.read_snapshot().unwrap();
+        assert_eq!(
+            snapshot
+                .global
+                .mcp
+                .iter()
+                .find(|m| m.server_id == "local-search")
+                .unwrap()
+                .transport,
+            "stdio"
+        );
+        assert_eq!(
+            snapshot
+                .global
+                .mcp
+                .iter()
+                .find(|m| m.server_id == "remote-sse")
+                .unwrap()
+                .transport,
+            "sse"
+        );
+    }
+
+    #[test]
+    fn remove_mcp_from_json_and_toml_preserves_other_entries_and_push_clears_disabled() {
+        let dir = TestDir::new("mcp-remove-reenable-test");
+        let opts = options(&dir);
+        fs::create_dir_all(&opts.home).unwrap();
+        fs::write(
+            opts.home.join("agent-assistant.toml"),
+            "[agents.cursor]\nenabled = true\n[agents.codex]\nenabled = true\n",
+        )
+        .unwrap();
+
+        // 准备 cursor JSON（含其他服务与顶层未知字段）
+        fs::create_dir_all(opts.native_root.join(".cursor")).unwrap();
+        fs::write(
+            opts.native_root.join(".cursor/mcp.json"),
+            r#"{"customTopLevel":true,"mcpServers":{"keep-me":{"command":"echo"}}}"#,
+        )
+        .unwrap();
+
+        // 准备 codex TOML（含其他服务与顶层字段）
+        fs::create_dir_all(opts.native_root.join(".codex")).unwrap();
+        fs::write(
+            opts.native_root.join(".codex/config.toml"),
+            "model = \"fixture\"\n\n[mcp_servers.keep-codex]\ncommand = \"echo\"\n",
+        )
+        .unwrap();
+
+        let core = Core::new(opts.clone());
+        core.create_global_mcp(super::super::model::CreateMcpRequest {
+            mcp_id: "demo-svc".to_string(),
+            name: "Demo Service".to_string(),
+            description: String::new(),
+            transport: "stdio".to_string(),
+            command: "node".to_string(),
+            args: vec!["server.js".to_string()],
+            url: String::new(),
+            env: std::collections::BTreeMap::new(),
+            headers: std::collections::BTreeMap::new(),
+            recipe: String::new(),
+        })
+        .unwrap();
+
+        // 推送到 cursor 与 codex
+        core.push_mcp_to_agent(super::super::model::PushMcpToAgentRequest {
+            mcp_id: "demo-svc".to_string(),
+            agent: "cursor".to_string(),
+        })
+        .unwrap();
+        core.push_mcp_to_agent(super::super::model::PushMcpToAgentRequest {
+            mcp_id: "demo-svc".to_string(),
+            agent: "codex".to_string(),
+        })
+        .unwrap();
+
+        // 从 cursor 与 codex 停用
+        let rem_cursor = core
+            .remove_mcp_from_agent(super::super::model::RemoveMcpFromAgentRequest {
+                mcp_id: "demo-svc".to_string(),
+                agent: "cursor".to_string(),
+            })
+            .unwrap();
+        assert_eq!(rem_cursor.status, "disabled");
+        let rem_cursor_again = core
+            .remove_mcp_from_agent(super::super::model::RemoveMcpFromAgentRequest {
+                mcp_id: "demo-svc".to_string(),
+                agent: "cursor".to_string(),
+            })
+            .unwrap();
+        assert_eq!(rem_cursor_again.status, "already-absent");
+
+        let rem_codex = core
+            .remove_mcp_from_agent(super::super::model::RemoveMcpFromAgentRequest {
+                mcp_id: "demo-svc".to_string(),
+                agent: "codex".to_string(),
+            })
+            .unwrap();
+        assert_eq!(rem_codex.status, "disabled");
+
+        // 确认 JSON 与 TOML 其他字段/服务完整保留
+        let cursor_json: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(opts.native_root.join(".cursor/mcp.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(cursor_json["customTopLevel"], true);
+        assert!(cursor_json["mcpServers"].get("keep-me").is_some());
+        assert!(cursor_json["mcpServers"].get("demo-svc").is_none());
+
+        let codex_toml: toml::Value =
+            fs::read_to_string(opts.native_root.join(".codex/config.toml"))
+                .unwrap()
+                .parse()
+                .unwrap();
+        assert_eq!(codex_toml["model"].as_str(), Some("fixture"));
+        assert!(codex_toml["mcp_servers"].get("keep-codex").is_some());
+        assert!(codex_toml["mcp_servers"].get("demo-svc").is_none());
+
+        // Snapshot 应识别 cursor 与 codex 为 disabled
+        let snap_disabled = core.read_snapshot().unwrap();
+        let item = snap_disabled
+            .global
+            .mcp
+            .iter()
+            .find(|m| m.server_id == "demo-svc")
+            .unwrap();
+        assert_eq!(
+            item.adapters
+                .iter()
+                .find(|a| a.agent == "cursor")
+                .unwrap()
+                .sync_state,
+            "disabled"
+        );
+        assert_eq!(
+            item.adapters
+                .iter()
+                .find(|a| a.agent == "codex")
+                .unwrap()
+                .sync_state,
+            "disabled"
+        );
+
+        // 重新推送到 cursor：应清除 disabled_agents 中 cursor，但保留 codex
+        core.push_mcp_to_agent(super::super::model::PushMcpToAgentRequest {
+            mcp_id: "demo-svc".to_string(),
+            agent: "cursor".to_string(),
+        })
+        .unwrap();
+        let canonical = source::load(&opts.home).unwrap();
+        let saved = canonical
+            .mcp_servers
+            .iter()
+            .find(|s| s.id == "demo-svc")
+            .unwrap();
+        assert_eq!(saved.disabled_agents, vec!["codex".to_string()]);
+    }
+
+    #[test]
+    fn remove_native_only_mcp_promotes_canonical_before_removing() {
+        let dir = TestDir::new("mcp-remove-native-only-test");
+        let opts = options(&dir);
+        fs::create_dir_all(&opts.home).unwrap();
+        fs::write(
+            opts.home.join("agent-assistant.toml"),
+            "[agents.cursor]\nenabled = true\n",
+        )
+        .unwrap();
+        fs::create_dir_all(opts.native_root.join(".cursor")).unwrap();
+        fs::write(
+            opts.native_root.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{"native-only":{"command":"uvx","args":["my-tool"]},"stay":{"command":"echo"}}}"#,
+        )
+        .unwrap();
+
+        let core = Core::new(opts.clone());
+        let res = core
+            .remove_mcp_from_agent(super::super::model::RemoveMcpFromAgentRequest {
+                mcp_id: "native-only".to_string(),
+                agent: "cursor".to_string(),
+            })
+            .expect("native-only disable should auto-create canonical first");
+        assert_eq!(res.status, "disabled");
+
+        // 母版已创建并保留配置与 config_hash
+        let canonical = source::load(&opts.home).unwrap();
+        let saved = canonical
+            .mcp_servers
+            .iter()
+            .find(|s| s.id == "native-only")
+            .expect("canonical must be created before removing native entry");
+        assert_eq!(saved.command, "uvx");
+        assert_eq!(saved.args, vec!["my-tool".to_string()]);
+        assert!(!saved.config_hash.is_empty());
+        assert_eq!(saved.disabled_agents, vec!["cursor".to_string()]);
+
+        // 原生文件移除了 native-only，保留了 stay
+        let native: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(opts.native_root.join(".cursor/mcp.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(native["mcpServers"].get("native-only").is_none());
+        assert!(native["mcpServers"].get("stay").is_some());
+    }
+
+    #[test]
+    fn snapshot_resolves_all_four_sync_states_including_hashless_native_entries() {
+        let dir = TestDir::new("mcp-four-states-test");
+        let opts = options(&dir);
+        fs::create_dir_all(&opts.home).unwrap();
+        fs::write(
+            opts.home.join("agent-assistant.toml"),
+            "[agents.cursor]\nenabled = true\n[agents.codex]\nenabled = true\n[agents.gemini]\nenabled = true\n[agents.windsurf]\nenabled = true\n",
+        )
+        .unwrap();
+
+        let core = Core::new(opts.clone());
+        core.create_global_mcp(super::super::model::CreateMcpRequest {
+            mcp_id: "matrix-svc".to_string(),
+            name: "Matrix Svc".to_string(),
+            description: String::new(),
+            transport: "stdio".to_string(),
+            command: "node".to_string(),
+            args: vec!["index.js".to_string()],
+            url: String::new(),
+            env: std::collections::BTreeMap::new(),
+            headers: std::collections::BTreeMap::new(),
+            recipe: String::new(),
+        })
+        .unwrap();
+
+        // 1. cursor: 无 hash 但运行时字段完全一致 → synced
+        fs::create_dir_all(opts.native_root.join(".cursor")).unwrap();
+        fs::write(
+            opts.native_root.join(".cursor/mcp.json"),
+            r#"{"mcpServers":{"matrix-svc":{"command":"node","args":["index.js"]}}}"#,
+        )
+        .unwrap();
+
+        // 2. gemini: 无 hash 且 args 不一致 → mismatch
+        fs::create_dir_all(opts.native_root.join(".gemini")).unwrap();
+        fs::write(
+            opts.native_root.join(".gemini/settings.json"),
+            r#"{"mcpServers":{"matrix-svc":{"command":"node","args":["old.js"]}}}"#,
+        )
+        .unwrap();
+
+        // 3. codex: 已停用（disabled_agents 包含 codex，原生无节点）→ disabled
+        core.remove_mcp_from_agent(super::super::model::RemoveMcpFromAgentRequest {
+            mcp_id: "matrix-svc".to_string(),
+            agent: "codex".to_string(),
+        })
+        .unwrap();
+
+        // 4. windsurf: 存在空配置文件但无节点且未停用 → missing
+        fs::create_dir_all(opts.native_root.join(".codeium/windsurf")).unwrap();
+        fs::write(
+            opts.native_root.join(".codeium/windsurf/mcp_config.json"),
+            r#"{"mcpServers":{}}"#,
+        )
+        .unwrap();
+
+        let snap = core.read_snapshot().unwrap();
+        let item = snap
+            .global
+            .mcp
+            .iter()
+            .find(|m| m.server_id == "matrix-svc")
+            .unwrap();
+        let state_for = |agent: &str| {
+            item.adapters
+                .iter()
+                .find(|a| a.agent == agent)
+                .unwrap()
+                .sync_state
+                .as_str()
+        };
+        assert_eq!(state_for("cursor"), "synced");
+        assert_eq!(state_for("gemini"), "mismatch");
+        assert_eq!(state_for("codex"), "disabled");
+        assert_eq!(state_for("windsurf"), "missing");
     }
 }
